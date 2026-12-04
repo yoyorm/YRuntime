@@ -584,7 +584,7 @@ CI 首次运行时 `apt-get install libcatch2-dev` 退出码 100，job 失败。
 ---
 
 ## D27 · 默认执行模式：AI 实现，用户 review
-**状态**：已确认 · **里程碑**：M9 起
+**状态**：已推翻（被 D36 取代，2026-12-04） · **里程碑**：M9 起
 
 **背景**：用户确认未来大概率只有 AI coding 环节；手工实现不再是瓶颈，时间应放在契约、验收和关键 diff 的 review 上。
 
@@ -802,7 +802,7 @@ CI 首次运行时 `apt-get install libcatch2-dev` 退出码 100，job 失败。
 ---
 
 ## D35 · M11：以「AI 搭建并验证一个可玩场景」为终点的 Agent-Native 运行时
-**状态**：已确认（2026-11-21 收敛） · **里程碑**：M11
+**状态**：已推翻（被 D36 取代，2026-12-04） · **里程碑**：M11
 
 > **修订（2026-11-21）**：同日由「B-1/B-2/B-3 三层递进 + 脊髓/皮层双层决策」收敛为本闭环；前版未实现任何内容，故直接改写而非新增条目。
 
@@ -828,6 +828,40 @@ CI 首次运行时 `apt-get install libcatch2-dev` 退出码 100，job 失败。
 **后果**：+ 交付可判定，且只依赖既有的反射 / 序列化 / 快照 / 确定性；+ 静态编译、无 VM、可离线确定性运行；− 玩法上限由已注册属性与原语决定；− `.scn` 运行时（`[sub_resource]` / `[connection]`）目前只有解析、没有执行，是本阶段最大的隐藏工作量，必须先做。
 
 **什么情况下改回来**：若 `pacman.scn` 反复出现“必须写新 C++ 节点才能表达”的模式，补原语类别而不是引入脚本 VM；若某能力必须存在但 `.scn` 表达不了，先补序列化，而不是加运行时旁路；若闭环已跑通且余力充足，再从 Stretch 里挑回放与诊断。
+
+---
+
+## D36 · M11 重定位：大场景流式运行时、资产管线、诊断浮层与核心手写换血（v1.0 封版）
+**状态**：已确认（2026-12-04） · **里程碑**：M11（取代 D27、D35）
+
+**背景**：2026-12-03 全库工程审查（见 `doc/runtime-audit-2026-12.md`）暴露了两个根本问题：
+① 在 D27“AI 默认实现”模式下，仓库约 80% 由 AI 辅助生成，虽然跑通了 Sponza 与基础链路，但底层积累了多处面试必穿帮的硬伤（`VulkanBackend` 材质 `DescriptorSet` 同步 UAF、`HOST_VISIBLE` 网格、每资源 `vkAllocateMemory`、`waitIdle()` 停顿、`JobSystem::finishTask_` 析构竞态、`JobLoadBackend` 空转、`RenderExtractSystem` 每帧 3× `unordered_set` + 5 次纹理深拷贝、`check_deps.py` 漏检全部双引号 include、Sponza `p95` 统计稀释、`yr_asset_thirdparty` 绕开 sanitizer）；
+② D35 转向 Pacman 玩法后引入了 1605 行 `engine/gameplay` 胶水与 `SceneTree::inputState_` 跨层后门，与目标求职方向（**游戏引擎运行时 / 引擎工具链与资产管线 / C++ 客户端底层架构**）严重错配。
+
+**决策**：
+1. **M11 正式重定位为 `YRuntime v1.0` 封版里程碑（总投入预算 ~110–160 小时：寒假 2–3 周 + 新学期前 2 个月）**：
+   - **Phase 1（寒假 2–3 周，止血与底座）**：彻底剥离 `engine/gameplay`、`tests/gameplay`、`assets/scenes/pacman.scn` 与 `SceneTree::inputState_` 后门（Sponza 漫游相机下沉为 `apps/render_demo` 轻量控制）；完成全套 `P0` 止血项（修实 `check_deps.py`/CI TSan/第三方 sanitizer、清零已知 UAF 与竞态、建立 Tracy + 离屏 Vulkan + 严谨流式窗口基线）；推进 `P1-B`（回填零 AI 手写 `SlotMap`/`FrameArena`/`FixedPool`/并发调度，实现稳态单帧 0 堆分配与可压测新 `JobSystem`）。
+   - **Phase 2（新学期前 2 个月，资产管线 + Vulkan 流式 + 诊断浮层 + 封版）**：
+     - 离线增量资产工具 **`yr_cook`**：glTF → 对齐二进制 `.yrmesh` + 预生成 mipmap 与 **BCn 块压缩纹理**（复用成熟轻量编码库，核心格式与 Content Hash 增量缓存手写），运行期 Mesh 与纹理全部上 `JobSystem` worker 并用池化 Scratch Buffer 消除 64 MiB `mmap` 缺页风暴，GPU 上传后释放 CPU 原始像素/顶点；
+     - **Vulkan 内存与零停顿上传**：接入 **VMA** 管理显存分配与 VRAM 统计；亲手实现 **Graphics Queue 上的持久映射 Staging Ring Buffer + Fence 异步分帧上传**（零 `graphicsQueue().waitIdle()`，Mesh 进 `DEVICE_LOCAL` VRAM，合并 Barrier，解耦场景可见性与 GPU 驻留）；独立 Transfer Queue 与自研显存子分配器归入 Stretch；
+     - **平台窗口解耦 + 数据驱动 ImGui 诊断浮层**：将 GLFW 窗口与输入从 `VulkanBackend` 剥离为独立薄平台层；ImGui 仅存在于 Vulkan/demo 可选编译目标中，消费纯 POD 运行时诊断快照（帧阶段、Streaming/Staging 水位、VMA 显存/RSS、每帧堆分配数、资产驻留表）并支持少量受控调控（每帧上传预算、阴影开关、触发 GC/热重载），**绝不做场景树编辑或 Inspector**，`engine/*` 核心层与 `runtime_headless` 保持零 ImGui/GLFW/Vulkan 依赖；
+     - **轻量热重载**：作为 Phase 2 收口可降级加分项（优先确保 Cook + 流式上传 + Godot 4.x 同口径对标报告打穿）；
+     - **量化终验收口**：5 次中位数冷/热缓存加载、严格流式窗口 P99 帧抖动、`perf stat` 缺页对比、稳态 0 堆分配证明，以及与 **Godot 4.x** 同份 Sponza 场景的外部基线对标报告；随后正式封版 `YRuntime v1.0`。
+2. **正式推翻 D27，确立“核心热路径手写 + 红队测试与外围由 AI 辅助”协作模型**：
+   - **人亲手写**：独立零 AI 底层组件（`SlotMap`/`FrameArena`/`FixedPool`/并发队列与 DAG）并回填、`P0` 关键并发/生命周期修复、Staging Ring 状态机、`yr_cook` 核心格式与流式控制流；
+   - **AI 负责**：先红灯复现测试、独立新对话毒舌 Code Review（只指反例不代写核心）、CMake/VMA/ImGui/Tracy 胶水接线、CLI、边界/并发单测与文档同步；
+   - **固定 4 类短会话拓扑**（架构拷打 / 红队测试与外围苦力 / 毒舌独立 Review / 模拟面试官）+ **单卡 5 步微循环**（先红灯或量化 → 自己出方案并拷打 → 纯手写核心 → 新对话 Review 与压测 → 写“为什么”的 Commit + 3 分钟脱稿面试过关）。
+3. **明确不做（防范围失控）**：传统 GUI 场景编辑器（Hierarchy/Inspector/Gizmo/Undo-Redo）、任何新渲染特效（IBL/SSAO/SSR/Bloom/TAA/Deferred/RT）、脚本 VM、物理引擎、网络同步、Pacman 及一切玩法节点扩展。
+
+**备选与否决理由**：
+- *继续 D35 Pacman 闭环*：偏应用/玩法层且污染架构，对引擎运行时/资产管线求职几乎无竞争力；否决。
+- *做传统 ImGui 场景编辑器*：与海量模板简历高度同质化，耗费大量 UI 布局精力却无底层增量；否决（仅保留极简诊断浮层）。
+- *不引 VMA 全部手写 Vulkan 子分配器 + 独立 Transfer Queue*：在 110–160 小时预算内风险过高，易挤压大二下后半面试准备；移入 Stretch，先用 VMA + Graphics Queue Staging Ring 保核心闭环打穿。
+- *沿用 D27 让 AI 写核心*：会导致“能跑但扛不住二面深挖”，无法根治 80% AI 生成代码的脆弱性；推翻。
+
+**后果**：+ 项目定位与简历/面试目标 100% 对齐；+ 彻底消除 `engine/gameplay` 与 `SceneTree::inputState_` 架构异味；+ 既有底层性能硬数据，又有诊断浮层的直观工程展示；− 需要一次集中清理（剥离 `engine/gameplay` 与重写 `render_demo` 漫游相机）；− 引入 VMA、BCn 轻量编码库、Tracy 与可选 ImGui 四个工程依赖（均须严格隔离在对应 PRIVATE/可选 target 内）。
+
+**什么情况下改回来**：若单张卡（如 BCn 压缩或热重载）超期超过 3 天影响封版节点，按 `START-HERE.md` R2 降级（先砍热重载、或先用预生成 mip 二进制 `.yrtex` 打通端到端再插 BCn），绝不妥协 P0 清零、稳态 0 分配、Staging Ring 零 `waitIdle` 和 Godot 4.x 严谨评测四条底线。
 
 ---
 

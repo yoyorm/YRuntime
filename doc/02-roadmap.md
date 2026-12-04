@@ -24,7 +24,7 @@
 | M9 | 资源系统 | 2~3 | `yr_asset` | 异步加载不卡帧 + AssetHandle→GPU 资源桥接 | ★★★★ |
 | M9.5 | 基础 PBR 内容 | 2~3 | `yr_render_vulkan`（扩展） | ToyCar PBR + 平行光/点光 + 单张阴影 | ★★★★★ |
 | M10 | 任务系统 | 3~4 | `yr_job` | 并行 vs 串行 benchmark + TSan 干净报告 | ★★★★ |
-| M11 | AI 搭建可玩场景 | 3~5 | 复用既有 app | AI 写 `pacman.scn` → headless 自测 → `yr_render_demo --scene` 打开即玩 | ★★★★★ |
+| M11 | 流式运行时、资产管线与 v1.0 封版 | 寒假 2–3 周 + 新学期前 2 个月 | `yr_cook` + 可选 ImGui 诊断浮层 | 稳态 0 分配 + `yr_cook` BCn/Mip + VMA/Staging Ring（0 `waitIdle`）+ 诊断浮层 + Godot 4.x 对标报告（D36） | ★★★★★ |
 
 **总计 ≈ 28~41 周**（约 7~10 个月）。假期按 3 倍速折算；M9.5 为 2026-10-23 新增（D21）。
 
@@ -631,28 +631,34 @@ M1 的核心学习目标已经完成大半。剩余 `ObjectID` 只做值类型�
 
 ---
 
-## M11 · AI 搭建并验证一个可玩场景
+## M11 · 大场景流式运行时、资产管线与 v1.0 封版（寒假 2–3 周 + 新学期前 2 个月）★★★ 封版作品节点
 
-> **2026-11-20 战略重定位**：砍掉原 M11 中偏外围包装的工程化项（cook 导入管线、perf/Tracy/绘图脚本、`.gdbinit` 调试手册、clang-tidy、覆盖率、ImGui 检视器、热重载等），`.yrpak` 移入 Stretch（S14）；确立核心方向为 **Agent-Native 运行时**。
->
-> **2026-11-21 收敛**：不做「读写底座 → 行为节点 → 因果诊断」的横向铺层，只做一条能演示的竖线。终点：**AI 只读文本写出 `pacman.scn` → headless 确定性自测 → `yr_render_demo --scene` 打开即玩**。详见 `doc/tasks/m11-agent-native-runtime.md` 与 `06-decisions.md` D35。
+> **2026-12-04 战略重定位（ADR D36，取代 D27 与 D35）**：全库工程审查（[`runtime-audit-2026-12.md`](runtime-audit-2026-12.md)）暴露旧 AI 生成代码存在多处 UAF、性能黑盒与失效门禁，且 Pacman 玩法与引擎运行时/资产管线/客户端底层目标错配。M11 正式收敛为 **`YRuntime v1.0` 封版换血里程碑**（总投入预算 ~110–160 小时），核心热路径改为**亲手编写 + 红队测试/独立 Review 协作**。
 
-**前置（进行中）**：
-- [ ] 全库架构走查：逐层复盘 M0–M10（`engine` / `scene` → `object` & `serialize` → `asset` → `render_iface` & `vulkan`），理清各层衔接点。
+**Phase 1（寒假 2–3 周，约 45–60h）：架构瘦身 + P0 止血与观测 + P1-B 核心回填**
+- [ ] **`P0-00` 彻底剥离冗余玩法**：移除 `engine/gameplay`、`tests/gameplay`、`assets/scenes/pacman.scn` 与 `SceneTree::inputState_` 后门；Sponza 漫游相机下沉为 `apps/render_demo` 轻量控制
+- [ ] **`P0-01` 修实门禁与测试真实性**：修复 `tools/check_deps.py`（双引号 include、`yr/render/vk` 映射、`'` 数字分隔符、磁盘目录扫描、`tests/render/`）；解除 `test_ref_counted.cpp` `[.]` 隐藏；修复 `snapshot_io.cpp:361` `+ 8` 解码 bug；`yr_asset_thirdparty` 接入 sanitizer 与 Debug `-O2`；CI 接入 `tsan`
+- [ ] **`P0-02` 对象/事件基础层止血**：修 `Ref` 移动赋值 UAF、`RefCounted`/`ObjectDB` 主线程契约与 `YR_ASSERT_MAIN_THREAD()`、`Variant` 异常安全与 `std::move`、`Assert` `thread_local g_handling`、`EventBus` 取消泄漏与析构安全
+- [ ] **`P0-03`~`P0-05` 并发、流式与主循环止血**：修 `JobSystem::finishTask_` 析构竞态、`waitAll()` 双锁与异常死锁；修 `JobLoadBackend::execute` 续杯 `drainPending()`、取消/generation token 与 `pump(0, N)`；修 `SceneTree` 悬垂 `transformOwner_`/僵尸 `queueFree`/`emitSignal` 自毁，交换 `MainLoop` `applyStructure` 与 `postProcess` 顺序
+- [ ] **`P0-06` Vulkan 止血与平台窗口解耦**：补齐 `materials` 帧延迟释放队列（消 GPU UAF）、消除 255 材质硬上限；将 GLFW 窗口/输入从 `VulkanBackend` 剥离为独立薄平台层并修复 `GlfwInputSource` 析构顺序与硬编码 `1280/720`；修复着色器 `discard`-before-`dFdx` 与非均匀缩放法线
+- [ ] **`P0-07` 建立可信观测底座**：接入 Tracy（CPU + `TracyVkCtx` GPU）与离屏 Vulkan 模式；废除稀释版 `p95` 与假 `E10`，产出改造前 Sponza 真实基线（含 `perf stat` 缺页数与稳态单帧堆分配数）
+- [ ] **`P1-B` 零 AI 手写组件回填与零堆分配帧循环**：回填手写 `FrameArena`（稳态单帧主线程 **0 `malloc/free`**）、`SlotMap`（替换 Vulkan 3 张 `unordered_map` 并统一 `ObjectDB`）、`FixedPool` 与重写 `JobSystem`（定长内联任务 + 原子计数 DAG + 摆脱双全局锁与惊群）
 
-**四块积木（顺序即依赖）**：
-- [ ] **`.scn` 运行时闭环**：`MeshInstanceNode` / `LightNode` / `CameraNode` 注册进 `ClassDB`；`[sub_resource]` 实例化；`[connection]` 接线（当前只有解析与序列化）；内置 `cube.glb`。
-- [ ] **输入即状态**：GLFW 与 headless 注入写同一属性，禁止两条输入路径。
-- [ ] **网格化移动与阻挡**：移动吸附整数格，撞墙 = 查下一格；不做 AABB 穿透解算。
-- [ ] **触发 → 计分 → `queueFree`**：`[connection]` 把重叠信号接到属性动作与延迟删除；豆子下一帧从画面消失。
+**Phase 2（新学期前 2 个月，约 70–100h）：P1-A 资产管线 + Vulkan 零停顿流式 + 诊断浮层 + 封版**
+- [ ] **`P1-A1` 离线增量资产工具 `yr_cook`**：glTF → 对齐二进制 `.yrmesh` + 预生成 mipmap 与 **BCn 块压缩纹理**（复用成熟轻量编码库，核心二进制布局与 Content Hash 增量缓存手写）
+- [ ] **`P1-A2` 池化异步流式加载**：Mesh 构建迁入 `JobSystem` worker；按文件大小 LPT 降序调度；用 `Scratch Pool` 消除 64 MiB `mmap` 缺页风暴与 +41% CPU 膨胀；消除上传链 5 次冗余拷贝，GPU 上传完成后释放 CPU 原始像素/顶点字节
+- [ ] **`P1-A3` Vulkan 内存与零停顿上传**：接入 **VMA** 管理显存与 VRAM 统计；亲手实现 **Graphics Queue 持久映射 Staging Ring Buffer + Fence 异步分帧上传**（流式窗口 `graphicsQueue().waitIdle()` = 0，Mesh 进 `DEVICE_LOCAL` VRAM，合并 Barrier，可见性与 GPU 驻留解耦）
+- [ ] **`P1-A4` 诊断浮层、轻量热重载（可降级项）与 Godot 4.x 终局对标**：在 Vulkan/demo 可选编译目标中接入极简 ImGui 诊断浮层（消费纯 POD 快照：帧阶段、Streaming/Staging 水位、VMA 显存/RSS、单帧分配数、资产驻留表 + 上传预算/阴影/GC 或热重载受控调控，绝不做场景编辑）；完成 5 次中位数冷/热缓存、严格流式窗口 P99 与 **Godot 4.x** 同份 Sponza 对标报告，打标签 **`v1.0`** 正式封版
 
-**验收标准**
-- 一份 `pacman.scn`：headless 30 帧后 `score=1, pellets=4`，重复运行结果一致；
-- 同一份文件用 `yr_render_demo --scene` 打开可玩；
-- AI 在不看截图、不点按钮的前提下完成上述闭环；
-- CI 门禁（build + ctest + format + `check_deps.py`）全绿。
+**验收标准（v1.0 封版硬门禁）**
+- 稳态主循环每帧主线程堆分配 = **0 次**（分配器钩子 / `heaptrack` / Tracy 实证）；
+- Sponza 流式加载窗口内 `graphicsQueue().waitIdle()` = **0 次**、`validation_errors == 0`，VMA 统计 `vkAllocateMemory` 显著收敛；
+- `debug` / `release` / `asan` / `tsan` / `check_format` / 修实版 `check_deps.py` 全绿，且 `YR_BUILD_VULKAN_BACKEND=OFF` 与 `runtime_headless` 零 Vulkan/GLFW/ImGui 依赖；
+- 产出经得起复现的 Sponza 冷/热缓存 + 流式窗口 P99 + `perf stat` + Godot 4.x 同口径对标报告；
+- 能脱稿答穿 [`runtime-audit-2026-12.md`](runtime-audit-2026-12.md) §5 全部 10 道大厂面试官追问。
 
-**明确不做**：实时回放、帧间 diff、`checkpoint`/`restore` 沙盒、运行时挂起等待 AI、物理引擎、跨层性能归因、GUI 编辑器、脚本 VM。
+**明确不做**：传统 GUI 场景编辑器（Hierarchy/Inspector/Gizmo/Undo-Redo）、任何新渲染特效（IBL/SSAO/SSR/Bloom/TAA/Deferred/RT）、脚本 VM、物理引擎、网络同步、Pacman 及一切玩法节点扩展。
+**降级阀门（D36）**：若单卡超期 >3 天影响封版节点，优先降级/砍掉轻量热重载，其次先用无压缩预生成 mip `.yrtex` 打通再补 BCn；绝不妥协 P0 清零、稳态 0 分配、Staging Ring 零 `waitIdle` 和 Godot 4.x 严谨评测四条底线。
 
 ---
 
@@ -673,7 +679,9 @@ M1 的核心学习目标已经完成大半。剩余 `ObjectID` 只做值类型�
 | S11 | 网络：确定性锁步或状态同步（用 headless simulation 做 demo） | M4 | ★★★ | 会倒逼"确定性"设计 |
 | S12 | Windows 移植 | M7 | ★★ | 工程体检 |
 | S13 | work stealing（原 M10-c）：每线程本地双端队列 + 随机偷取，此时才深入 memory order | M10-b | ★★★★★ | 2026-11-16 从 M10 移出；等依赖图稳定且 benchmark 暴露真实粒度/争用问题再做 |
-| S14 | `.yrpak` 资源打包工具 + `PakFileAccess`（原 M11 打包项） | M9 | ★★★ | 2026-11-20 移入 Stretch，优先聚焦 Agent-Native 运行时主线 |
+| S14 | `.yrpak` 资源打包工具 + `PakFileAccess`（原 M11 打包项） | M9 | ★★★ | v1.0 封版后按需拓展 |
+| S15 | Vulkan 独立 Transfer Queue + Timeline Semaphore + Queue Family Ownership Transfer | M11 | ★★★★★ | D36 为控风险先用 Graphics Queue Staging Ring，跨队列异步传输留作进阶拓展 |
+| S16 | 自研 Vulkan 显存 Block Sub-Allocator（替代 VMA） | M11 | ★★★★ | D36 先用 VMA 保工期与精确显存统计，v1.0 后可作纯底层内存练手 |
 
 ---
 

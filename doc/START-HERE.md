@@ -1,7 +1,7 @@
 # START HERE · 现在做什么
 
 > **不知道接下来干什么时只看这篇。** 它只回答三件事：现在在哪、下一步做什么、碰到决策怎么办。
-> 参考性内容在 `doc/` 的其他文档里，见 §5。
+> 详细问题账本、单卡验收标准与面试追问清单见 [`runtime-audit-2026-12.md`](runtime-audit-2026-12.md)。
 
 ---
 
@@ -10,58 +10,43 @@
 | 里程碑 | 状态 |
 |---|---|
 | **M0 工程地基** | ✅ 已完成（`v0.M0`：CMake / CI / Catch2 / assert / log） |
-| **M1 句柄、容器、时间、字符串** | ✅ 核心完成 —— Handle/SlotMap/ScopeTimer/StringId/ObjectID 完成；E1 perf 结论未做（非阻塞） |
-| **M2 反射与对象模型** | ✅ 核心完成 —— Object/ObjectDB/Variant（10 tag）/PropertyInfo/ClassInfo/ClassDB 完成；`yr_inspect`、注册宏延后 |
-| **M3 单线程 EventBus** | ✅ 已完成 / 收口（2026-10-08） |
-| **M4 场景树与主循环** | ✅ 已完成 / 收口（2026-10-17）——Node/SceneTree/Transform/MainLoop/Clock/FrameStats + Engine + `apps/runtime_headless` + 10000 帧集成测试；剩余的 `NodePath`/headless 平台层为非阻塞遗留 |
-| **M5 渲染契约与 NullBackend** | ✅ 已完成 / 收口 —— `yr_render_iface` + `yr_render_null` + `render_extract` + headless 注入 |
-| **M6 最小 Vulkan Bootstrap** | ✅ 已完成 / 收口（2026-10-23）—— M6-1 外壳 + M6-2 Surface / Device / 队列 + M6-3 Swapchain / 清屏上屏 + M6-4 N 帧在飞 + 硬编码三角形 + M6-5 健壮性（resize / 最小化手测、soak） |
-| **M7 Snapshot 驱动画面** | ✅ 已完成 / 收口（2026-10-24）—— 7a/7b/7c/7d/7e：MainLoop 接线、DrawItem/Camera、WASD、dump/replay、帧统计、600s soak、resize、GIF/PNG；双/三缓冲按 D22 推迟 |
-| **M8 序列化** | ✅ 已完成 / 收口（2026-10-31）—— M8a 文本；M8b 引用/连接；M8c headless `--scene` 加载与 1000 节点 benchmark；364 tests |
-| **M9 资源系统** | ✅ 已完成（M9.2b streaming + M9.5 PBR/多光源/阴影 + M9.5d-0 异步纹理解码基准） |
-| **M10 任务系统** | ✅ 已完成（线程池、TaskHandle、主线程帮忙、依赖图、`parallel_for`、JobStats、资产 worker 化） |
-| **M11 AI 搭建并验证一个可玩场景** | 🔨 **当前主线**：先完成全库架构走查，再打通「AI 写 `pacman.scn` → headless 自测 → 打开即玩」的最小闭环 |
+| **M1 句柄、容器、时间、字符串** | ✅ 已完成（Handle/SlotMap/Timer/StringId/ObjectID；M11 将用零 AI 手写版升级回填） |
+| **M2 反射与对象模型** | ✅ 已完成（Object/ObjectDB/Variant/PropertyInfo/ClassInfo/ClassDB） |
+| **M3 单线程 EventBus** | ✅ 已完成（subscribe / publish / post+flush） |
+| **M4 场景树与主循环** | ✅ 已完成（Node/SceneTree/Transform/MainLoop/Clock/FrameStats + Engine + `runtime_headless`） |
+| **M5 渲染契约与 NullBackend** | ✅ 已完成（`yr_render_iface` + `yr_render_null` + `render_extract`） |
+| **M6 最小 Vulkan Bootstrap** | ✅ 已完成（窗口 / Device / Swapchain / N 帧在飞） |
+| **M7 Snapshot 驱动画面** | ✅ 已完成（MainLoop 接线、DrawItem/Camera、dump/replay、soak） |
+| **M8 序列化** | ✅ 已完成（`.scn` 文本、引用/连接、round-trip、headless 加载） |
+| **M9 资源系统** | ✅ 已完成（AssetDatabase / streaming / PBR / Sponza 接入；M11 将彻底换血） |
+| **M10 任务系统** | ✅ 已完成（MtQueue / JobSystem / DAG / `parallel_for` / 资产 worker；M11 将重写升级） |
+| **M11 流式运行时、资产管线与 v1.0 封版** | 🔨 **当前主线（ADR D36）**：剥离冗余玩法 → P0 止血与观测 → 零分配与新 JobSystem → 离线 Cook + Vulkan Staging Ring + 诊断浮层 + Godot 4.x 对标 → 封版 `v1.0` |
 
-**远期方向一句话**（现在不要跳过去）：M0–M10 基础架构已完成 ✅ → **当前阶段 A：全库代码走查与架构梳理** → **阶段 B：M11 最小可玩场景闭环（总纲见 `doc/tasks/m11-agent-native-runtime.md`）**。
+**远期方向一句话**：M0–M10 基础闭环已完成 ✅ → **当前 M11（总预算 ~110–160h：寒假 2–3 周 + 新学期前 2 个月）完成核心换血并封版 `YRuntime v1.0`** → 大二下后半聚焦投递、刷题、面试与 UE5 商业引擎源码对照。
 
-进度**只在两处维护**：根 `README.md` 的里程碑表（对外）+ `02-roadmap.md` 的 checkbox（对内）。
-别的地方不要重复记录，否则一定会漂移。
+进度**只在两处维护**：根 `README.md` 的里程碑表（对外）+ `02-roadmap.md` 的 checkbox（对内）；具体每张换血卡的细颗粒度进度在 [`runtime-audit-2026-12.md`](runtime-audit-2026-12.md) 勾选。
 
 ---
 
-## 2. 下一步：全库架构走查 → AI 搭建并验证一个可玩场景
+## 2. 下一步：M11 · 大场景流式运行时、资产管线与 v1.0 封版
 
-**背景与战略重定位（2026-11-20 / 11-21 收敛）**：
-- M0–M10 基础模块及资产 worker 异步解码均已完成（568/568 tests）；
-- 砍掉原 M11 中偏外围包装与低学习价值的工程项（cook 管线、perf/Tracy/绘图脚本、`.gdbinit` 手册、clang-tidy、覆盖率、ImGui 编辑器等）；
-- **确立核心深度方向**：YRuntime 不做面向人工点击的 GUI 编辑器，而是发挥 Headless-first、`ClassDB` 反射、`.scn` 文本场景与 `RenderSnapshot` 纯数据契约的优势，让 **AI 自己搭出一个可玩场景并自测**；
-- **终点收敛**：不再按「读写底座 → 行为节点 → 因果诊断」横向铺层，只做一条能演示的竖线——**AI 写 `pacman.scn` → headless 确定性自测 → `yr_render_demo --scene` 打开即玩**。
+**战略重定位背景（2026-12-04，ADR D36 取代 D27 与 D35）**：
+- 全库深度审查暴露：旧 D27（AI 默认写核心）留下了多处面试必穿帮的底层隐患（Vulkan 材质 GPU UAF、`waitIdle()` 停顿、`HOST_VISIBLE` 网格、每资源 `vkAllocateMemory`、`JobSystem` 析构竞态、5 次纹理深拷贝、`check_deps.py` 漏检双引号 include、Sponza `p95` 稀释漏洞）；
+- 旧 D35 的 Pacman 玩法偏应用层且污染分层（引入 `engine/gameplay` 与 `SceneTree::inputState_` 后门），不符合**引擎运行时 / 资产管线 / C++ 客户端底层**求职目标；
+- 确立新主线：**彻底剥离冗余玩法，把 `YRuntime` 打磨成具备离线增量 Cook、零停顿 Vulkan 流式上传、稳态 0 堆分配、极简数据驱动诊断浮层和 Godot 4.x 严谨对标数据的硬核运行时作品，按期封版 `v1.0`**。
 
-**两阶段推进计划**：
-1. **阶段 A（当前进行中）：全库架构走查与断层梳理**
-   - 用户逐层走查代码（已完成 `engine` / `scene`，继续走查 `object` / `serialize` / `asset` / `render_iface`），彻底掌握现有设计并清理历史断层；
-2. **阶段 B（后续）：最小场景闭环，四块积木按依赖排序**
-   - **`.scn` 运行时闭环**：节点注册进 `ClassDB`、`[sub_resource]` 实例化、`[connection]` 接线、内置 `cube.glb`；
-   - **输入即状态**：GLFW 与 headless 注入写同一属性；
-   - **网格化移动与阻挡**：查下一格，不做 AABB 穿透解算；
-   - **触发 → 计分 → `queueFree`**：复用 `[connection]` 与延迟删除；
-   - **明确不做**：GUI 编辑器、脚本 VM、每帧调用大模型、实时回放/沙盒/因果诊断。
+**两阶段推进计划（详细卡片与代码证据见 [`runtime-audit-2026-12.md`](runtime-audit-2026-12.md)）**：
+1. **Phase 1（寒假 2–3 周，约 45–60h）：瘦身 + P0 止血 + 观测底座 + P1-B 核心回填**
+   - **`P0-00` 架构瘦身**：彻底移除 `engine/gameplay`、`tests/gameplay`、`pacman.scn` 与 `SceneTree::inputState_` 后门；Sponza 自由漫游相机改为 `apps/render_demo` 轻量控制；
+   - **`P0-01`~`P0-07` 止血与观测**：修实 `check_deps.py` / CI TSan / 第三方 sanitizer；清零 UAF、竞态与假线程安全；解耦平台窗口与 `VulkanBackend`；接入 Tracy + 离屏 Vulkan 模式拿到可信改造前基线；
+   - **`P1-B` 底层组件回填与零分配**：把零 AI 手写的 `SlotMap`、`FrameArena`、`FixedPool`、并发队列/DAG 回填进 `YRuntime`，打通稳态单帧 **0 堆分配**与可压测新 `JobSystem`。
+2. **Phase 2（新学期前 2 个月，约 70–100h）：P1-A 资产管线 + Vulkan 零停顿流式 + 诊断浮层 + 封版**
+   - **`P1-A1` 离线增量 `yr_cook`**：glTF → 对齐二进制 `.yrmesh` + 预生成 mipmap 与 **BCn 块压缩纹理**（复用成熟轻量编码库）+ Content Hash 增量缓存；
+   - **`P1-A2` 池化异步流式**：Mesh/纹理全上 `JobSystem` worker + LPT 调度 + Scratch Pool 消除 64 MiB `mmap` 缺页风暴 + 上传后释放 CPU 像素/顶点；
+   - **`P1-A3` Vulkan 内存与零停顿上传**：接入 **VMA** + 亲手实现 **Graphics Queue 持久映射 Staging Ring Buffer + Fence 异步分帧上传**（零 `waitIdle()`，Mesh 进 `DEVICE_LOCAL` VRAM，合并 Barrier，可见性与 GPU 驻留解耦）；
+   - **`P1-A4` 诊断浮层、轻量热重载（可降级项）与终局对标**：在 Vulkan/demo 可选目标中接入极简 ImGui 诊断浮层（消费 POD 快照 + 少量受控调控，绝不做场景编辑）；完成 5 次中位数冷/热缓存、流式窗口 P99 与 **Godot 4.x** 同场景量化对标报告，封版 **`v1.0`**。
 
-**当前协作模式（见 `AGENTS.md` §3）**：
-1. **AI 只指明大致推进方向与问题边界**（不预设头文件模板、结构体字段或协议格式）；
-2. **用户主导讨论架构方案**（与 AI 探讨取舍，由用户拍板）；
-3. **用户编写大部分架构代码**（头文件、核心数据结构、类接口与主干骨架）；
-4. **AI 填充实现细节与周边代码**（具体实现细节、CLI/CMake 接线、单元测试）。
-
-总纲任务卡见 [`doc/tasks/m11-agent-native-runtime.md`](tasks/m11-agent-native-runtime.md)。
-
-### M7 复盘题（已收口，供面试自测）
-
-1. 为什么阶段 10 抽快照、阶段 11 才 present？如果反过来会破坏什么？
-2. `DrawItem::object` 为什么是 `RenderObjectId` 而不是 `Object*`？
-3. 快照驱动后，`render_demo` 的循环和 `runtime_headless` 的循环还有什么差别？
-
-> M3/M4 等已完成里程碑的细节见 `02-roadmap.md` 与 git history；本文件只保留"现在做什么"。
+**明确不做（硬护栏）**：传统 GUI 场景编辑器（Hierarchy/Inspector/Gizmo/Undo-Redo）、任何新渲染特效（IBL/SSAO/SSR/Bloom/TAA/Deferred/RT）、脚本 VM、物理引擎、网络同步、独立 Transfer Queue 与自研显存子分配器（后两者入 Stretch）。
 
 ---
 
@@ -71,67 +56,44 @@
 
 | # | 规则 |
 |---|---|
-| **R1** | 文档里已有倾向的（`01-architecture.md` §11 的 Q1~Q6、`06-decisions.md` 的 ADR）**直接照做，不重新讨论** |
-| **R2** | 两个方案都行 → **选代码更少、概念更少的那个** |
-| **R3** | 不确定要不要做 → 现在不做，写 `// TODO(M?)`，等它真的痛了再做 |
-| **R4** | 只有"影响 ≥1 天工作量"或"改起来很贵"的选择，才值得停下来讨论 |
-| **R5** | 理论极值 / 可预测的边界（例：generation 回绕）→ 理解并接受即可，不做注入机制；但**边界算术本身**（掩码、跳过 0）可用纯 helper 静态测试覆盖，无需真实触发 2^40 次 |
-| **R6** | 纯粹的工程完备性（覆盖率门禁、tidy 全绿、make it "工业级"）→ 与学习价值无关就不做。**这是学习项目，理解 > 完成 > 展示** |
+| **R1** | 文档里已有倾向的（`01-architecture.md`、`06-decisions.md` 的 ADR）**直接照做，不重新讨论** |
+| **R2** | 两个方案都行 → **选代码更少、概念更少、更能保按期封版的那个** |
+| **R3** | 不确定要不要做 → 现在不做，进 `02-roadmap.md` Stretch，不塞进当前卡片 |
+| **R4** | 只有“影响 ≥1 天工作量”或“改起来很贵”的选择，才值得停下来讨论 |
+| **R5** | 理论极值 / 可预测边界（如 generation 回绕）→ 用纯 helper 静态测试覆盖边界算术即可 |
+| **R6** | 与求职/核心理解无关的外围完备性不做；**单张卡超期 3 天立刻按 D36 降级，保底线与封版节点** |
 
-**讨论完怎么落地**：绝大多数问题**在对话里解决掉就完了，不产生新文档**。
-只有满足下面任一条才写进 `06-decisions.md`：
-
-1. 改变了**模块边界或依赖方向**
-2. **改起来很贵**（例：D16「sanitizer 要不要并进 debug」、D9「序列化格式自研还是用 JSON」）
-
-反例：「这个函数叫什么」「用 vector 还是 deque」——两条都不满足，讨论完就忘，没问题。
-
-### 任务粒度规则
-
-**一个步骤只引入一个新概念。** 自检：这一步做完，如果新接触的东西超过一件，说明步骤太大，拆。
-
-**拆分顺序**：先用最土的办法体验一遍（手写、硬编码、命令行传参），理解了再抽象成配置/函数/宏。
-Day 3b→3c 就是这个模式：先硬编码 flag 亲眼看 ASan 抓 bug，再做成 `option()` 开关。
-这样你才知道那个抽象在替你做什么，而不是在"调配置直到它工作"。
-
-**允许一次只做一半**，但每一步都要**独立可提交**（做完就能 commit + push，仓库始终是绿的）。
+**讨论完怎么落地**：绝大多数问题**在对话里解决掉就完了，不产生新文档**。只有满足下面任一条才写进 `06-decisions.md`：
+1. 改变了**模块边界或依赖方向**；
+2. **改起来很贵**（如内存/同步模型、资源格式契约、人机分工边界）。
 
 ---
 
-## 4. 分工与学习契约（D20）
+## 4. 分工与带练工作流（D36 取代 D27）
 
-AI 已能写实现，瓶颈不再是"会不会写 API"，而是"能不能判断结构对不对"。所以分工按**知识层次**划分，不按文件划分：
+为根治“看懂 AI 代码 ≠ 自己写得出、扛不住二面追问”的问题，按以下规则分工与开会话：
 
-| 归你（人） | 归 AI |
+| 归你（人，核心手写） | 归 AI（红队 + 架构拷打 + 外围苦力） |
 |---|---|
-| L2 契约：不变量、依赖顺序、所有权与析构、失败语义、单一真相源 | L3 API 机制：字段、枚举、扩展名、样板调用 |
-| 设计取舍：现在做不做、抽象要不要引入 | 实现与验证：改代码、跑构建 / 测试 / 格式 / 依赖检查 |
-| 判断"这段结构对不对"（按下面六条） | 把事实查清楚并带 `文件:行` 证据 |
-| 里程碑收口时脱稿讲清自测题 | 按契约维度写报告，而不是按文件罗列 |
+| 轨道 1 零 AI 独立组件（`SlotMap` / `FrameArena` / `FixedPool` / 并发队列与 DAG）及回填 | 开工前写**会稳定失败的红灯复现测试**与边界/并发压力测试 |
+| `P0` 关键并发/生命周期修复、Staging Ring 状态机、`yr_cook` 核心格式与流式控制流 | 架构拷打（`/grill-me` / `/plan`）与**独立新对话毒舌 Code Review**（只指反例，不代写核心） |
+| 拍板所有权、线程/GPU 同步点、内存预算与失败语义 | 外围工程胶水：CMake、VMA/ImGui/Tracy 接线、CLI、格式与文档同步 |
+| 每完成 1–2 张卡，脱稿过关 `runtime-audit-2026-12.md` §5 对应面试追问 | 扮演大厂一面/二面面试官做 3 层连环深挖并指出盲区 |
 
-**AI 可以写 `engine/` 实现代码，但不做未定的设计决策。** 决策仍由你拍板；AI 只给选项与代价。
+**单卡五步微循环**（一卡一对话，做完 commit 就换新会话）：
+1. **先红灯/先量化** → 2. **自己先写方案草稿、用 `/grill-me` 拷打拍板** → 3. **纯手写核心代码** → 4. **新开干净对话做毒舌 Review + 红队压测（Debug/ASan/TSan 全绿）** → 5. **写“为什么”的 Commit + 3 分钟脱稿面试收口**。
 
-### 新概念四问法
+### 每步 Review 必查六条
+1. 新增的所有者是谁？生命周期和析构顺序（含 GPU Fence/线程 join）对不对？
+2. 异常或失败路径有没有半成品、泄漏或死锁？
+3. 稳态热路径有没有引入新的每帧堆分配、深拷贝或锁争用？
+4. 有没有提前引入空心抽象（如无收益的假 DOD）？
+5. 公开头与核心层有没有被 Vulkan / GLFW / ImGui 污染？
+6. `YR_BUILD_VULKAN_BACKEND=OFF`、ASan、TSan 是否仍全绿？
 
-1. 没有它会怎样？
-2. 它依赖谁、谁依赖它？
-3. 谁创建、谁销毁、什么时候？
-4. 失败时我们怎么表现？
-
-答不出的部分才是要查 API 的部分。
-
-### 每步 review 只看这六条
-
-1. 新增的所有者是谁？依赖谁？析构顺序对不对？
-2. 失败路径有没有半成品？异常边界是不是只有一个？
-3. 日志能不能回答"为什么选它 / 为什么重建"？
-4. 有没有提前引入抽象或预埋字段？
-5. 公开头有没有被图形 API 污染？
-6. `YR_BUILD_VULKAN_BACKEND=OFF` 或无 GPU 时是否仍全绿？
-
-**卡住时的顺序**（不要第一步就问）：
-① 把问题写成一句话 → ② 20 行最小复现 → ③ `clang -E` / gdb / 加日志缩小范围 →
-④ 读 Godot 对应文件（`04-godot-study.md`）→ ⑤ 搜报错原文 → ⑥ 这时再问，并要求"只讲原理和方向"。
+**卡住时的排障顺序**（不要第一步就让 AI 贴答案）：
+① 把问题写成一句话 → ② 20 行最小复现 → ③ `gdb` / ASan / TSan / Tracy / `perf` 缩小范围 →
+④ 读 Godot 对应源码（`04-godot-study.md`）或 Vulkan Spec → ⑤ 这时再问 AI，且要求“只讲原理和反例，不给完整代码”。
 
 ---
 
@@ -139,42 +101,19 @@ AI 已能写实现，瓶颈不再是"会不会写 API"，而是"能不能判断�
 
 | 文档 | 什么时候打开 |
 |---|---|
-| `02-roadmap.md` 的**当前里程碑那一节** | 每次开工前 |
-| `01-architecture.md` 的对应 §4.x 小节 | 写某个模块的头文件之前 |
-| `04-godot-study.md` 的对应主题行 | 做某个模块时的对照阅读 |
-| `05-engineering.md` | 要查规范（命名 / 测试 / 提交 / CI）时 |
-| `00-vision.md` | 怀疑方向、或想砍功能时 |
-| `03-learning-map.md` | 卡住、需要补知识时 |
-| `06-decisions.md` | 要做取舍前，先查有没有已经定过的 |
-| `layers/job.md` | 动 job 层（线程池 / 任务 / 完成句柄）之前 |
-| `07-portfolio.md` | M9.5 主体已收口，现已修订；下一个视觉节点是 M10 任务系统 |
-
-> **一次开工实际需要的阅读量 ≈ 30 行。** 如果你发现自己在一次读 500 行文档，停下来 ——
-> 那是在用"准备"代替"动手"。
+| ⭐ [`runtime-audit-2026-12.md`](runtime-audit-2026-12.md) | **每次选卡开工前、埋点采集前、收口模拟面试前** |
+| [`02-roadmap.md`](02-roadmap.md) 的 M11 节 | 核对里程碑总范围与 Stretch 边界时 |
+| [`06-decisions.md`](06-decisions.md)（特别是 D28–D36） | 做架构取舍前，先查历史决定 |
+| [`01-architecture.md`](01-architecture.md) & [`layers/`](layers/) | 修改某层接口/不变量前 |
+| [`04-godot-study.md`](04-godot-study.md) | 对照 Godot 4.x 实现与做 Sponza 外部基线前 |
+| [`05-engineering.md`](05-engineering.md) | 查构建/测试/CI/规范时 |
+| [`07-portfolio.md`](07-portfolio.md) | v1.0 封版提炼简历与面试题库时 |
 
 ---
 
 ## 6. 记录方式
 
-**这个项目不在仓库里写笔记。** 记录只有三种载体：
-
-| 载体 | 记什么 |
-|---|---|
-| **commit message** | 这次改动的**理由**（不是做了什么，diff 已经说明了） |
-| **`06-decisions.md` 的 ADR** | 只记架构级取舍（见 §3 的两个条件） |
-| **`02-roadmap.md` 的 checkbox + 日期** | 进度 |
-
-章节性的总结你自己另外整理，不放进仓库。
-
-代价是：**三个月后回来看，很多"为什么"只存在于 commit message 里。**
-所以 commit message 要认真写 —— 它是这个项目唯一的高频记录。**写它是为了三个月后的你自己**能看懂当时为什么这么定，不是为了给别人看 `07-portfolio.md` §2。
-
-写法：
-```
-feat(core): 用 index+generation 句柄而非裸指针
-
-裸指针无法检测悬垂，shared_ptr 的控制块分离且会掩盖生命周期错误。
-generation 让 erase 后旧句柄自动失效，这是 ABA 的最低成本解法。
-详见 01-architecture.md §4.1。
-```
-第一行说"做了什么"，**正文说"为什么"**。
+记录只有三种高频载体：
+- **commit message**：第一行说“做了什么”，**正文说“为什么选它、放弃了什么、量化数据变化是多少”**；
+- **`06-decisions.md` 的 ADR**：只记架构级取舍（满足 §3 的两条条件）；
+- **`runtime-audit-2026-12.md` / `02-roadmap.md` 的 checkbox + 根 `README.md` 里程碑表**：记录进度。

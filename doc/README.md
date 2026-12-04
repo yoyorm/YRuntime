@@ -11,6 +11,7 @@
 | 文档 | 内容 | 性质 |
 |---|---|---|
 | ⭐ [`START-HERE.md`](START-HERE.md) | 现在在哪、下一步做什么、决策协议、分工 | **活文档**，每次开工看 |
+| ⭐ [`runtime-audit-2026-12.md`](runtime-audit-2026-12.md) | M11 换血任务卡（`P0`/`P1-A`/`P1-B`）、Tracy/`perf`/Godot 对标方案与 10 道面试追问 | **活文档**，选卡开工与复盘必看 |
 | [`02-roadmap.md`](02-roadmap.md) | M0~M11 任务清单 + 验收标准 + 常见坑 | **活文档**，勾选进度 |
 | [`06-decisions.md`](06-decisions.md) | ADR：架构级取舍及其代价 | **活文档**，只增不改 |
 | [`00-vision.md`](00-vision.md) | 定位、目标 / 非目标、成功判据、风险 | 参考，怀疑方向时看 |

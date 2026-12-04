@@ -4,7 +4,7 @@
 Runtime，再以 renderer-neutral 的渲染契约把游戏状态接到渲染后端，形成
 `游戏状态 → Runtime → RenderSnapshot → Renderer → GPU` 的链路。
 
-![status](https://img.shields.io/badge/status-M7%20complete-brightgreen)
+![status](https://img.shields.io/badge/status-M10%20complete%20%7C%20M11%20overhaul-blue)
 ![CI](https://github.com/yoyorm/YRuntime/actions/workflows/ci.yml/badge.svg)
 ![cxx](https://img.shields.io/badge/C%2B%2B-20-00599C?logo=c%2B%2B&logoColor=white)
 ![platform](https://img.shields.io/badge/platform-Linux-lightgrey)
@@ -21,13 +21,15 @@ Runtime，再以 renderer-neutral 的渲染契约把游戏状态接到渲染后�
 
 | target | 职责 |
 |---|---|
-| `yr_core` | 句柄、容器、时间、日志、断言、字符串 |
-| `yr_object` | Object / ObjectDB / Variant / ClassDB |
-| `yr_event` | 单线程 EventBus |
-| `yr_scene` | Node / SceneTree |
-| `yr_engine` | Engine / MainLoop / FrameStats / `RenderExtractSystem`（`World` 规划中） |
-| `yr_render_iface` · `yr_render_null` · `yr_render_vulkan` | RenderSnapshot 契约、NullBackend、Vulkan 后端（M5/M6/M7 已落地） |
-| `apps/runtime_headless` | 正式 headless host（M4 可运行物）；`apps/render_demo`（M7）与 `tools/` 打包 / 查看工具（规划中） |
+| `yr_core` · `yr_math` | 句柄、容器、时间、日志、断言、字符串与右手法则 Vulkan 数学库 |
+| `yr_job` | 线程池、TaskHandle、DAG 依赖与 `parallel_for`（M11 升级重写中） |
+| `yr_object` · `yr_serialize` | Object / ObjectDB / Variant / ClassDB 与文本编解码 |
+| `yr_asset` | AssetUID / AssetDatabase / glTF 加载 / 异步流式管线（M11 接入 `yr_cook`） |
+| `yr_event` · `yr_input` | 单线程 EventBus 与输入抽象 |
+| `yr_scene` | Node / SceneTree / `.scn` 序列化 |
+| `yr_engine` | Engine / MainLoop / FrameStats / `RenderExtractSystem` |
+| `yr_render_iface` · `yr_render_null` · `yr_render_vulkan` | 纯 POD RenderSnapshot 契约、NullBackend、Vulkan 后端（M11 解耦平台窗口并接入 VMA / Staging Ring / 可选 ImGui 诊断浮层） |
+| `apps/runtime_headless` · `apps/render_demo` | Headless 确定性 host、Vulkan 演示与评测入口（M11 增设离屏模式与 `yr_cook`） |
 
 依赖方向由构建系统强制，完整分层见 [`doc/01-architecture.md`](doc/01-architecture.md)。
 
@@ -46,7 +48,7 @@ Runtime，再以 renderer-neutral 的渲染契约把游戏状态接到渲染后�
 | M8 序列化 | 完成 | M8a `.scn` 文本；M8b 引用/连接；M8c headless `--scene` 加载 + 1000 节点 benchmark |
 | M9 资源系统 | 完成（主体） | M9.2b streaming + M9.5 PBR/多光源/阴影 + M9.5d-0 异步纹理解码基准 |
 | M10 任务系统 | 完成 | 线程池 / TaskHandle / 主线程帮忙 / 依赖图 / `parallel_for` / JobStats |
-| M11 AI 搭建可玩场景 | 进行中 | 架构走查中；终点：AI 写 `pacman.scn` → headless 自测 → 打开即玩 |
+| M11 流式运行时、资产管线与 v1.0 封版 | 进行中 | ADR D36：剥离冗余玩法 → P0 止血与观测 → 零分配帧管线与新 JobSystem → `yr_cook` + VMA/Staging Ring + 诊断浮层 + Godot 4.x 对标 |
 
 进度同时维护在根 README 与 [`doc/02-roadmap.md`](doc/02-roadmap.md)。
 
@@ -87,14 +89,7 @@ ASSET_ROOT=/path/to/main1_sponza
 Directional + Point（≤8）光源，单张方向光 2048² shadow map（3×3 PCF），alpha mask。
 ToyCar 为最终视觉基准；Sponza 用于几何/流式压力测试。
 
-Sponza（405 primitives / 3,747,018 triangles）室内相机、no-shadow 实测 p50≈43.6–58ms；
-开 shadow 约 69.5–107ms。4K 纹理同步加载约 98s，因此暂用 `--skip-textures`，
-纹理 worker 解码 / 1K 缓存留 M9.5d-0。完整数据见
-[`doc/m9-5-pbr-report.md`](doc/m9-5-pbr-report.md) 与
-[`doc/m9-2b-streaming-report.md`](doc/m9-2b-streaming-report.md)。
-
-M9.2b streaming 数据：sync 首帧 tick≈156.6ms、上传≈110.5MB；stream 首帧 tick≈19.5ms、
-上传≈2.0MB，首 item 347ms→135ms，完全 ready 347ms→1441ms。
+Sponza（405 primitives / 3,747,018 triangles）历史基准注：早先记录的 98.4 s 实为 `debug-vk`（`-O0` 编译 `stb_image`）同步解码耗时，Release 同步为 34.7 s，8 路异步为 6.5 s（Xephyr 软合成环境，详见 [`doc/m9-5d-0-sponza-benchmark.md`](doc/m9-5d-0-sponza-benchmark.md)）。当前 M11 正在按 [`doc/runtime-audit-2026-12.md`](doc/runtime-audit-2026-12.md) 彻底重做离线 Cook、池化流式、VMA/Staging Ring 与离屏 Tracy/Godot 4.x 严谨评测，完成后将用可信基线替换历史数据。
 
 ## M7 Demo（历史）
 
@@ -132,6 +127,7 @@ ctest --preset debug          # 测试
 | 文档 | 内容 |
 |---|---|
 | [`doc/START-HERE.md`](doc/START-HERE.md) | 现在在哪、下一步做什么 |
+| [`doc/runtime-audit-2026-12.md`](doc/runtime-audit-2026-12.md) | M11 换血任务卡、性能埋点与 Godot 对标方案、10 道面试追问 |
 | [`doc/00-vision.md`](doc/00-vision.md) | 定位、目标 / 非目标、成功判据 |
 | [`doc/01-architecture.md`](doc/01-architecture.md) | 分层、模块职责、帧循环、线程模型 |
 | [`doc/layers/`](doc/layers/) | 分层代码契约（core / math / object / event / scene / engine） |

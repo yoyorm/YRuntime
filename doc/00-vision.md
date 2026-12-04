@@ -60,7 +60,7 @@
 
 | 不做 | 理由 | 例外 |
 |---|---|---|
-| 完整编辑器 GUI | 无底洞，且传统面向鼠标点击的 GUI 与 Runtime 核心目标弱相关 | **不做 GUI 编辑器**；M11 改为让 **AI 自己搭建并验证一个可玩场景** |
+| 完整编辑器 GUI | 无底洞，且传统场景编辑器（Hierarchy/Inspector/Gizmo）与 Runtime 底层核心弱相关、简历高度同质化 | **不做场景编辑器**；M11 允许在 Vulkan/demo 可选目标中接入极简 ImGui **运行时诊断浮层**（只消费 POD 诊断快照与少量受控调控，D36） |
 | 脚本语言绑定（GDScript/Lua） | 需要一整套 VM，会吃掉全部时间 | 列为 stretch（`02-roadmap.md` §S1） |
 | 物理引擎 | 只需理解"物理作为 Server 如何被调度" | 实现一个 `IPhysicsBackend` 接口 + 玩具 AABB 实现即可 |
 | 音频 | 同上 | 接口留空 |
@@ -97,10 +97,12 @@
 - [ ] M9.5：ToyCar（仓库内）与 Sponza（外部路径，压力测试）在基础 PBR 材质、平行光/点光、单张阴影下正确显示；validation 0；不含 IBL/skybox/GUI。
 - [ ] Runtime 侧代码 **零** `#include <vulkan/...>`（CI grep 检查）——这是"解耦"的硬指标。
 
-### 4.4 AI 友好（Agent-Native）控制与工具链（2026-11-20 更新）
-- [ ] 运行时可通过 `ClassDB` 导出自描述类/属性 Schema，且 `.scn` 可完整表达含渲染/资源节点的 3D 场景。
-- [ ] `MainLoop` 阶段 2（帧安全点）支持执行外部结构化命令，结合确定性步进与语义级快照（`SceneTree` + `AssetStats` + `RenderSnapshot` 语义摘要）实现无 GUI 闭环驱动与观测。
-- [ ] GitHub Actions：push 触发 build + ctest + format check + 架构门禁。
+### 4.4 大场景流式运行时、资产管线与可观测性（2026-12-04 更新，ADR D36）
+- [ ] **稳态零堆分配**：通过分配器钩子 / `heaptrack` / Tracy 实证，静态或移动相机场景下主循环稳态每帧堆分配为 **0 次**。
+- [ ] **离线增量 Cook + 池化流式**：`yr_cook` 将 glTF 烘焙为对齐二进制 `.yrmesh` + 预生成 mipmap 与 BCn 块压缩纹理（含 Content Hash 增量缓存）；运行期 Mesh 与纹理全部上 `JobSystem` worker 并消除 64 MiB `mmap` 缺页风暴，GPU 上传后释放 CPU 原始像素/顶点字节。
+- [ ] **Vulkan 零停顿上传与内存边界**：接入 VMA 消除每资源 `vkAllocateMemory` 上限风险；持久映射 Staging Ring Buffer + Fence 异步分帧上传（流式窗口内 `graphicsQueue().waitIdle()` 次数为 **0**，Mesh 进 `DEVICE_LOCAL` VRAM）；平台窗口与 `VulkanBackend` 解耦。
+- [ ] **数据驱动诊断浮层与严谨评测**：可选 ImGui 诊断浮层消费纯 POD 诊断快照（核心层与 headless 零 ImGui 依赖）；产出 5 次中位数冷/热缓存加载、严格流式窗口 P99 帧抖动、`perf stat` 缺页对比及与 **Godot 4.x** 同份 Sponza 的外部基线对标报告。
+- [ ] GitHub Actions：push 触发 `debug` / `release` / `asan` / `tsan` + 格式检查 + 修实后的架构门禁（含双引号 include 与后端头文件隔离检查）。
 
 ### 4.5 理解与表达（最重要，也最容易被跳过）
 - [ ] 能对着架构图脱稿讲 20 分钟：每层为什么存在、数据怎么流、哪里是单线程边界。
@@ -198,7 +200,7 @@ graph LR
 | 运行时成形 | M4~M5 | 5~6 | 3.5 个月 | headless 世界 tick + 快照 dump/replay |
 | 可视化链路 | M6~M7 | 5~7 | 5 个月 | **Runtime 驱动的 Vulkan 画面** ← 首个主要作品节点 |
 | 持久化与并行 | M8~M10 | 8~11 | 7.5 个月 | 场景存读档 + 资源桥接 + 任务系统 |
-| 打磨 | M11 | 3~5 | 9 个月 | AI 搭建的可玩场景闭环（`pacman.scn`） |
+| 封版换血 | M11 | 寒假 2–3 周 + 新学期前 2 个月 | v1.0 封版 | 大场景流式运行时 + `yr_cook` + VMA/Staging Ring + 诊断浮层 + Godot 4.x 对标报告（D36） |
 
 假期（寒假/暑假）按 3 倍速折算。**如果某个里程碑超期 50%，不要压缩验收标准，而是砍它的功能范围**（见 `02-roadmap.md` 每个 M 的"降级方案"）。
 
