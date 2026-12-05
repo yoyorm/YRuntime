@@ -12,7 +12,6 @@
 #include <fstream>
 #include <iterator>
 #include <memory>
-#include <numbers>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -22,12 +21,12 @@
 #include <yr/asset/asset_database.h>
 #include <yr/asset/gltf_loader.h>
 #include <yr/core/log.h>
+#include <yr/core/string_id.h>
 #include <yr/core/string_interner.h>
 #include <yr/core/timer.h>
 #include <yr/engine/clock.h>
 #include <yr/engine/main_loop.h>
 #include <yr/event/event_bus.h>
-#include <yr/gameplay/gameplay_classes.h>
 #include <yr/input/input_system.h>
 #include <yr/math/mat4.h>
 #include <yr/math/transform.h>
@@ -45,6 +44,7 @@
 #include <yr/scene/scene_reader.h>
 #include <yr/scene/scene_tree.h>
 
+#include "free_camera.h"
 #include "glfw_input_source.h"
 
 namespace {
@@ -134,26 +134,19 @@ namespace {
   }
 
   // host 驱动 MainLoop：阶段 1 由 InputRouter 泵输入；关闭窗口转成 requestQuit。
-  [[nodiscard]] yr::render::CameraPod makeCameraPod(const yr::scene::CameraNode& camera);
-  [[nodiscard]] yr::render::ShadowPod computeShadow(const yr::math::Vec3& center, float radius,
-                                                    const yr::math::Vec3& lightDirection);
-  [[nodiscard]] const yr::scene::LightNode* findDirectionalLight(const yr::scene::Node& node);
-
   class DemoLoop final : public yr::engine::MainLoop {
   public:
     DemoLoop(yr::scene::SceneTree& tree, yr::evt::EventBus& events, yr::render::VulkanBackend& backend,
+             yr::input::InputSystem& input, yr::demo::GlfwInputSource& glfwInput, yr::demo::FreeCamera initialCamera,
              std::string dumpPath)
-        : MainLoop(tree, events), backend_(backend), dumpPath_(std::move(dumpPath)) {}
+        : MainLoop(tree, events), backend_(backend), input_(input), glfwInput_(glfwInput),
+          freeCamera_(std::move(initialCamera)), dumpPath_(std::move(dumpPath)),
+          keyMouseRight_(yr::core::globalStringInterner().intern("mouse_right")),
+          keyEscape_(yr::core::globalStringInterner().intern("key_escape")) {}
 
     [[nodiscard]] bool dumpFailed() const noexcept { return dumpFailed_; }
 
-    // 场景自带 CameraNode 时，每帧在 extract 前重算相机与（可选）移动太阳的阴影。
-    void setCameraNode(yr::scene::CameraNode* camera) noexcept { cameraNode_ = camera; }
-    void setShadowFollowSun(yr::math::Vec3 center, float radius) noexcept {
-      shadowCenter_ = center;
-      shadowRadius_ = radius;
-      followSun_ = true;
-    }
+    [[nodiscard]] yr::demo::FreeCamera& freeCamera() noexcept { return freeCamera_; }
 
     [[nodiscard]] yr::core::Duration lastPump() const noexcept { return lastPump_; }
     [[nodiscard]] yr::core::Duration lastExtract() const noexcept { return lastExtract_; }
@@ -167,16 +160,33 @@ namespace {
       lastPump_ = timer.elapsed();
     }
 
+    void processPhase() override {
+      MainLoop::processPhase();
+      const yr::input::InputState& inputState = input_.state();
+      bool captureChanged = false;
+      // 鼠标锁定：右键切换，Esc 释放。刚切换捕获当帧跳过视角更新，防止残留 delta 甩偏镜头。
+      if (inputState.pressed(keyMouseRight_)) {
+        const bool capture = !backend_.cursorCaptured();
+        glfwInput_.resetCursorTracking();
+        backend_.setCursorCaptured(capture);
+        glfwInput_.resetCursorTracking();
+        captureChanged = true;
+        YR_LOG_INFO("render_demo", capture ? "cursor=captured (Esc 释放)" : "cursor=free (右键锁定)");
+      } else if (inputState.pressed(keyEscape_) && backend_.cursorCaptured()) {
+        glfwInput_.resetCursorTracking();
+        backend_.setCursorCaptured(false);
+        glfwInput_.resetCursorTracking();
+        captureChanged = true;
+        YR_LOG_INFO("render_demo", "cursor=free (右键锁定)");
+      }
+      if (!captureChanged && backend_.cursorCaptured()) {
+        freeCamera_.update(inputState, static_cast<float>(delta()));
+      }
+    }
+
     void extractRender() override {
       yr::core::ScopeTimer timer;
-      if (cameraNode_ != nullptr) {
-        setCamera(makeCameraPod(*cameraNode_));
-      }
-      if (followSun_) {
-        if (const yr::scene::LightNode* const sun = findDirectionalLight(*tree().root()); sun != nullptr) {
-          setShadow(computeShadow(shadowCenter_, shadowRadius_, sun->direction()));
-        }
-      }
+      setCamera(freeCamera_.toPod(1280.0F / 720.0F));
       MainLoop::extractRender();
       lastExtract_ = timer.elapsed();
     }
@@ -214,12 +224,13 @@ namespace {
     }
 
   private:
-    yr::scene::CameraNode* cameraNode_ = nullptr;
-    yr::math::Vec3 shadowCenter_{};
-    float shadowRadius_ = 1.0F;
-    bool followSun_ = false;
     yr::render::VulkanBackend& backend_;
+    yr::input::InputSystem& input_;
+    yr::demo::GlfwInputSource& glfwInput_;
+    yr::demo::FreeCamera freeCamera_;
     std::string dumpPath_;
+    yr::core::StringId keyMouseRight_;
+    yr::core::StringId keyEscape_;
     bool dumped_ = false;
     bool dumpFailed_ = false;
     yr::core::Duration lastPump_{};
@@ -610,23 +621,6 @@ namespace {
     return nullptr;
   }
 
-  [[nodiscard]] yr::render::CameraPod makeCameraPod(const yr::scene::CameraNode& camera) {
-    const yr::math::Mat4 world = camera.globalTransform();
-    const yr::math::Vec3 eye{world[12], world[13], world[14]};
-    const yr::math::Vec3 target = eye + camera.forward();
-    constexpr float kAspect = 1280.0F / 720.0F;
-    constexpr float kDegToRad = std::numbers::pi_v<float> / 180.0F;
-
-    yr::render::CameraPod pod;
-    pod.eye[0] = eye.x;
-    pod.eye[1] = eye.y;
-    pod.eye[2] = eye.z;
-    pod.proj = toTransform(
-        yr::math::Mat4::perspective(camera.fovDegrees() * kDegToRad, kAspect, camera.nearPlane(), camera.farPlane()));
-    pod.view = toTransform(yr::math::Mat4::lookAt(eye, target, yr::math::Vec3{0.0F, 1.0F, 0.0F}));
-    return pod;
-  }
-
   // 围绕 AABB 拟合方向光正交阴影：eye 沿光线反向退开 2r，深度范围覆盖 4r。
   [[nodiscard]] yr::render::ShadowPod computeShadow(const yr::math::Vec3& center, float radius,
                                                     const yr::math::Vec3& lightDirection) {
@@ -735,7 +729,6 @@ int main(int argc, char** argv) {
   // 2) 再解析 .scn（可选）：作为子节点叠加到 gltf 根上。
   if (!options.scenePath.empty()) {
     yr::scene::register_scene_classes();
-    yr::gameplay::register_gameplay_classes();
 
     const yr::core::TimePoint scnStart = std::chrono::steady_clock::now();
     std::ifstream sceneStream(options.scenePath, std::ios::binary);
@@ -823,16 +816,6 @@ int main(int argc, char** argv) {
   }
   YR_LOG_INFO("render_demo", "camera eye=(" + formatVec3(eye) + ") target=(" + formatVec3(target) + ")");
 
-  // 相机由场景世界空间 AABB 定位，MainLoop 只转交。
-  constexpr float kFovYRadians = 60.0F * std::numbers::pi_v<float> / 180.0F;
-  yr::render::CameraPod camera;
-  camera.eye[0] = eye.x;
-  camera.eye[1] = eye.y;
-  camera.eye[2] = eye.z;
-  camera.proj = toTransform(
-      yr::math::Mat4::perspective(kFovYRadians, 1280.0F / 720.0F, std::max(0.001F, radius * 0.01F), radius * 100.0F));
-  camera.view = toTransform(yr::math::Mat4::lookAt(eye, target, yr::math::Vec3{0.0F, 1.0F, 0.0F}));
-
   yr::evt::EventBus events;
   yr::input::InputSystem input;
   input.setEventBus(&events);
@@ -840,26 +823,29 @@ int main(int argc, char** argv) {
   yr::demo::GlfwInputSource* const glfwInput = glfwSource.get();
   input.addSource(std::move(glfwSource));
 
-  DemoLoop loop(tree, events, backend, options.dumpSnapshot);
-  loop.setBackend(&backend);      // 阶段 11 调 present
-  loop.setAssetDatabase(&assets); // 阶段 12 调 collectGarbage
-  loop.setInputSystem(&input);
-  loop.setCamera(camera);
-  // 场景自带 CameraNode 时以节点为准；显式 --camera/--target 仍优先。
-  if (yr::scene::CameraNode* const sceneCamera = findCameraNode(*tree.root());
+  // Host 统一维护值语义 FreeCamera：scene CameraNode 仅作初始配置；显式 --camera/--target 优先。
+  yr::demo::FreeCamera freeCamera;
+  if (const yr::scene::CameraNode* const sceneCamera = findCameraNode(*tree.root());
       sceneCamera != nullptr && !options.hasCamera && !options.hasTarget) {
-    loop.setCameraNode(sceneCamera);
+    freeCamera = yr::demo::FreeCamera::fromCameraNode(*sceneCamera);
     YR_LOG_INFO("render_demo", "camera_source=scene CameraNode");
-    YR_LOG_INFO("render_demo", "input: 右键锁定鼠标 / Esc 释放；WASD 移动，Q/E 升降");
   } else {
+    freeCamera =
+        yr::demo::FreeCamera::fromLookAt(eye, target, 60.0F, std::max(0.001F, radius * 0.01F), radius * 100.0F);
     YR_LOG_INFO("render_demo", std::string("camera_source=") +
                                    (options.hasCamera || options.hasTarget ? "cli override" : "scene AABB"));
   }
+  YR_LOG_INFO("render_demo", "input: 右键锁定鼠标 / Esc 释放；锁定后 WASD 移动、Q/E 升降、鼠标转视角");
+
+  DemoLoop loop(tree, events, backend, input, *glfwInput, std::move(freeCamera), options.dumpSnapshot);
+  loop.setBackend(&backend);      // 阶段 11 调 present
+  loop.setAssetDatabase(&assets); // 阶段 12 调 collectGarbage
+  loop.setInputSystem(&input);
   // 不传 shadow 时 MainLoop 默认 disabled；--no-shadow 让 Sponza 性能测试跳过阴影。
   if (!options.noShadow) {
-    loop.setShadow(computeShadow(center, radius, sunDirection));
-    // 有移动太阳时每帧按当前 direction 重拟合阴影相机。
-    loop.setShadowFollowSun(center, radius);
+    if (const yr::scene::LightNode* const sceneSun = findDirectionalLight(*tree.root()); sceneSun != nullptr) {
+      loop.setShadow(computeShadow(center, radius, sceneSun->direction()));
+    }
   }
   yr::engine::Clock clock;
 
@@ -888,21 +874,6 @@ int main(int argc, char** argv) {
   while (!loop.shouldQuit()) {
     yr::core::ScopeTimer tickTimer;
     loop.tick(clock.nextDelta());
-
-    // 鼠标锁定：右键切换，Esc 释放。锁定后视角不会被窗口边缘卡住。
-    const yr::input::InputState& inputState = input.state();
-    const bool toggleCapture = inputState.pressed(yr::core::globalStringInterner().intern("mouse_right"));
-    const bool releaseCapture = inputState.pressed(yr::core::globalStringInterner().intern("key_escape"));
-    if (toggleCapture) {
-      const bool capture = !backend.cursorCaptured();
-      backend.setCursorCaptured(capture);
-      glfwInput->resetCursorTracking();
-      YR_LOG_INFO("render_demo", capture ? "cursor=captured (Esc 释放)" : "cursor=free (右键锁定)");
-    } else if (releaseCapture && backend.cursorCaptured()) {
-      backend.setCursorCaptured(false);
-      glfwInput->resetCursorTracking();
-      YR_LOG_INFO("render_demo", "cursor=free (右键锁定)");
-    }
 
     const yr::core::Duration tickDuration = tickTimer.elapsed();
     ++ticks;

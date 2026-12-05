@@ -9,6 +9,7 @@
 #include <yr/engine/clock.h>
 #include <yr/engine/main_loop.h>
 #include <yr/event/event_bus.h>
+#include <yr/input/input_source.h>
 #include <yr/input/input_system.h>
 #include <yr/object/object_db.h>
 #include <yr/object/ref.h>
@@ -234,34 +235,36 @@ TEST_CASE("main_loop: frameCount tracks ticks and frameIndex is 0-based", "[engi
   CHECK(loop.frameIndex() == 2);
 }
 
-TEST_CASE("scene tree: input state pointer is non-owning and clearable", "[engine][scene_tree][input]") {
-  yr::scene::SceneTree tree;
-  yr::input::InputState state;
+TEST_CASE("main_loop: pollInput pumps attached InputSystem and stops when detached", "[engine][main_loop][input]") {
+  class CountingInputSource final : public yr::input::IInputSource {
+  public:
+    explicit CountingInputSource(int* polls) noexcept : polls_(polls) {}
 
-  CHECK(tree.inputState() == nullptr);
-  tree.setInputState(&state);
-  CHECK(tree.inputState() == &state);
-  tree.setInputState(nullptr);
-  CHECK(tree.inputState() == nullptr);
-}
+    void poll(yr::input::IInputSink& sink) override {
+      (void)sink;
+      if (polls_ != nullptr) {
+        ++(*polls_);
+      }
+    }
 
-TEST_CASE("main_loop: input system binds scene tree state and clears on destruction", "[engine][main_loop][input]") {
+  private:
+    int* polls_ = nullptr;
+  };
+
   yr::scene::SceneTree tree;
   yr::evt::EventBus bus;
   yr::input::InputSystem input;
-
-  {
-    MainLoop loop(tree, bus);
-    loop.setInputSystem(&input);
-    CHECK(tree.inputState() == &input.state());
-  }
-  CHECK(tree.inputState() == nullptr);
+  int polls = 0;
+  input.addSource(std::make_unique<CountingInputSource>(&polls));
 
   MainLoop loop(tree, bus);
   loop.setInputSystem(&input);
-  CHECK(tree.inputState() == &input.state());
+  loop.tick(1.0 / 60.0);
+  CHECK(polls == 1);
+
   loop.setInputSystem(nullptr);
-  CHECK(tree.inputState() == nullptr);
+  loop.tick(1.0 / 60.0);
+  CHECK(polls == 1);
 }
 
 TEST_CASE("main_loop: requestQuit only sets a flag; tick still runs a full frame", "[engine][main_loop][quit]") {

@@ -18,13 +18,10 @@ namespace yr::engine {
     return index < kPhaseCount ? kNames[index] : "unknown";
   }
 
-  MainLoop::~MainLoop() {
-    sceneTree_.setInputState(nullptr);
-  }
+  MainLoop::~MainLoop() = default;
 
   void MainLoop::setInputSystem(input::InputSystem* system) noexcept {
     inputSystem_ = system;
-    sceneTree_.setInputState(system != nullptr ? &system->state() : nullptr);
   }
 
   MainLoop::MainLoop(scene::SceneTree& tree, evt::EventBus& events) noexcept : sceneTree_(tree), eventBus_(events) {

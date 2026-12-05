@@ -100,6 +100,10 @@ namespace yr::render {
         return GLFW_KEY_S;
       case Key::D:
         return GLFW_KEY_D;
+      case Key::Q:
+        return GLFW_KEY_Q;
+      case Key::E:
+        return GLFW_KEY_E;
       case Key::Left:
         return GLFW_KEY_LEFT;
       case Key::Right:
@@ -130,6 +134,10 @@ namespace yr::render {
         return Key::S;
       case GLFW_KEY_D:
         return Key::D;
+      case GLFW_KEY_Q:
+        return Key::Q;
+      case GLFW_KEY_E:
+        return Key::E;
       case GLFW_KEY_LEFT:
         return Key::Left;
       case GLFW_KEY_RIGHT:

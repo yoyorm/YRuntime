@@ -9,7 +9,7 @@
 namespace yr::render {
 
   // host 层按键枚举：覆盖常用操作键，不进入 RendererBackend 契约。
-  enum class Key : std::uint8_t { W, A, S, D, Left, Right, Up, Down, Space, Escape, Enter, Unknown };
+  enum class Key : std::uint8_t { W, A, S, D, Q, E, Left, Right, Up, Down, Space, Escape, Enter, Unknown };
 
   enum class KeyAction : std::uint8_t { kPress, kRelease, kRepeat };
 

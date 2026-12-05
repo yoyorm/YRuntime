@@ -22,6 +22,10 @@ namespace yr::demo {
         return interner.intern("key_s");
       case yr::render::Key::D:
         return interner.intern("key_d");
+      case yr::render::Key::Q:
+        return interner.intern("key_q");
+      case yr::render::Key::E:
+        return interner.intern("key_e");
       case yr::render::Key::Left:
         return interner.intern("key_left");
       case yr::render::Key::Right:

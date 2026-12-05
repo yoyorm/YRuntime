@@ -1,6 +1,6 @@
 # P0-00 · 彻底剥离冗余玩法与 `SceneTree` 跨层后门
 
-> **状态**：待开工
+> **状态**：进行中
 > **阶段**：Phase 1 · 架构瘦身（ADR D36）
 > **最近更新**：2026-12-04
 > **关联文档**：`doc/runtime-audit-2026-12.md` §3 `P0-00`、`doc/06-decisions.md` D36
@@ -74,4 +74,6 @@
 
 ## 6. 已确定的架构结论（讨论后填入）
 
-> 待开工前讨论拍板后填写。
+1. **相机分层与控制**：Host（`apps/render_demo`）统一维护值语义相机状态（`FreeCamera`），`CameraNode` 仅作 `.scn` 可序列化的初始场景配置数据，运行期不再被 `DemoLoop` 持裸指针或回写；统一仅在鼠标捕获（`cursorCaptured() == true`）后启用视角旋转与 WASD + Q/E 移动，并在切换捕获当帧丢弃残留鼠标增量防止镜头跳变；移动速度先保留为可调字段与固定默认值（留待 `P1-A4` ImGui 诊断浮层接滑块调节）；`CameraPod` 构建接收外部 `aspect` 参数（对齐 `P0-06` 动态窗口尺寸），并在构造期缓存按键 `StringId`（对齐 `P1-B` 稳态 0 堆分配）。
+2. **太阳方向光与阴影**：移除 `DemoLoop::followSun_` 每帧全树 `dynamic_cast` 重算；启动时一次性查找场景中的方向光 `LightNode`，仅当场景中存在方向光 `LightNode` 时启用并计算固定方向光阴影（无方向光的 `.scn` 不硬开阴影），确保 `P0-07` 与 `P1-A4` 性能评测确定可复现。
+3. **`MainLoop::setInputSystem()` 边界**：保留 `MainLoop::setInputSystem()` 仅用于帧阶段 1 `pollInput()` 驱动 `InputSystem::beginFrame()`；`SceneTree` 彻底不知晓输入的存在。
