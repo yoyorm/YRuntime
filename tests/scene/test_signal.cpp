@@ -126,7 +126,9 @@ TEST_CASE("signal: recursion depth is capped", "[scene][signal]") {
   node.emitSignal(intern("loop"));
 
   CHECK(node.count == 8);
+#if YR_ENABLE_ASSERTS
   CHECK(yr_test::g_assertCount >= 1);
+#endif
 }
 
 TEST_CASE("signal: PackedScene::instantiate wires connections", "[scene][signal][instantiate]") {
