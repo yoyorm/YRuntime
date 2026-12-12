@@ -636,7 +636,7 @@ M1 的核心学习目标已经完成大半。剩余 `ObjectID` 只做值类型�
 > **2026-12-04 战略重定位（ADR D36，取代 D27 与 D35）**：全库工程审查（[`runtime-audit-2026-12.md`](runtime-audit-2026-12.md)）暴露旧 AI 生成代码存在多处 UAF、性能黑盒与失效门禁，且 Pacman 玩法与引擎运行时/资产管线/客户端底层目标错配。M11 正式收敛为 **`YRuntime v1.0` 封版换血里程碑**（总投入预算 ~110–160 小时），核心热路径改为**亲手编写 + 红队测试/独立 Review 协作**。
 
 **Phase 1（寒假 2–3 周，约 45–60h）：架构瘦身 + P0 止血与观测 + P1-B 核心回填**
-- [ ] **`P0-00` 彻底剥离冗余玩法**：移除 `engine/gameplay`、`tests/gameplay`、`assets/scenes/pacman.scn` 与 `SceneTree::inputState_` 后门；Sponza 漫游相机下沉为 `apps/render_demo` 轻量控制
+- [x] **`P0-00` 彻底剥离冗余玩法**：移除 `engine/gameplay`、`tests/gameplay`、`assets/scenes/pacman.scn` 与 `SceneTree::inputState_` 后门；Sponza 漫游相机下沉为 `apps/render_demo` 轻量控制 ✅ `9bda184`
 - [ ] **`P0-01` 修实门禁与测试真实性**：修复 `tools/check_deps.py`（双引号 include、`yr/render/vk` 映射、`'` 数字分隔符、磁盘目录扫描、`tests/render/`）；解除 `test_ref_counted.cpp` `[.]` 隐藏；修复 `snapshot_io.cpp:361` `+ 8` 解码 bug；`yr_asset_thirdparty` 接入 sanitizer 与 Debug `-O2`；CI 接入 `tsan`
 - [ ] **`P0-02` 对象/事件基础层止血**：修 `Ref` 移动赋值 UAF、`RefCounted`/`ObjectDB` 主线程契约与 `YR_ASSERT_MAIN_THREAD()`、`Variant` 异常安全与 `std::move`、`Assert` `thread_local g_handling`、`EventBus` 取消泄漏与析构安全
 - [ ] **`P0-03`~`P0-05` 并发、流式与主循环止血**：修 `JobSystem::finishTask_` 析构竞态、`waitAll()` 双锁与异常死锁；修 `JobLoadBackend::execute` 续杯 `drainPending()`、取消/generation token 与 `pump(0, N)`；修 `SceneTree` 悬垂 `transformOwner_`/僵尸 `queueFree`/`emitSignal` 自毁，交换 `MainLoop` `applyStructure` 与 `postProcess` 顺序

@@ -832,7 +832,9 @@ CI 首次运行时 `apt-get install libcatch2-dev` 退出码 100，job 失败。
 ---
 
 ## D36 · M11 重定位：大场景流式运行时、资产管线、诊断浮层与核心手写换血（v1.0 封版）
-**状态**：已确认（2026-12-04） · **里程碑**：M11（取代 D27、D35）
+**状态**：已确认（2026-12-04；2026-12-05 修订协作方式） · **里程碑**：M11（取代 D27、D35）
+
+> **协作方式修订（2026-12-05）**：实践一轮后发现“要求大二学生在引擎级代码库中全量手写核心 + 阅读长篇四会话 Review”心智负担过高、正反馈极慢。现明确分工调整为：**YRuntime 工程代码与 P0 工程清理全面交由 AI 编写与维护（受自动化质量红线约束）；用户彻底聚焦“关键架构决策 + 亲手性能剖析验证（Tracy/`perf`/Godot 对标）+ 分阶段彻底讲透 3 个核心专题的原理与面试表达”**，AI 默认回复严格控制在 1 屏（≤15 行）、Review 每次最多提 1–2 个致命硬伤。详细规则见 `AGENTS.md` §3–§4。
 
 **背景**：2026-12-03 全库工程审查（见 `doc/runtime-audit-2026-12.md`）暴露了两个根本问题：
 ① 在 D27“AI 默认实现”模式下，仓库约 80% 由 AI 辅助生成，虽然跑通了 Sponza 与基础链路，但底层积累了多处面试必穿帮的硬伤（`VulkanBackend` 材质 `DescriptorSet` 同步 UAF、`HOST_VISIBLE` 网格、每资源 `vkAllocateMemory`、`waitIdle()` 停顿、`JobSystem::finishTask_` 析构竞态、`JobLoadBackend` 空转、`RenderExtractSystem` 每帧 3× `unordered_set` + 5 次纹理深拷贝、`check_deps.py` 漏检全部双引号 include、Sponza `p95` 统计稀释、`yr_asset_thirdparty` 绕开 sanitizer）；

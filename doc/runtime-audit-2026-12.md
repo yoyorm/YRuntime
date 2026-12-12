@@ -51,7 +51,7 @@
 
 ### Phase 1 · 架构瘦身与 P0 止血（清零“一问就穿帮”的硬伤）
 
-#### [ ] P0-00 · 彻底剥离冗余玩法与 `SceneTree` 跨层后门
+#### [x] P0-00 · 彻底剥离冗余玩法与 `SceneTree` 跨层后门 ✅ `9bda184`
 - **代码证据**：
   - `engine/gameplay/`（1605 LOC，`BoxCollider`/`MoveMotor` 存在 `O(T·N)` 全树 `dynamic_cast` 与迭代失效）、`tests/gameplay/`、`assets/scenes/pacman.scn`
   - `engine/scene/include/yr/scene/scene_tree.h:12-14,57-58,83`（为 gameplay 开的未声明 `scene -> input` 前向声明后门 `inputState_`）
