@@ -8,8 +8,7 @@
 
 namespace {
 
-  // 隐藏 tag [.]：默认 ctest 不跑；用户实现后显式运行 "[todo]"。
-  constexpr const char* kTodoTags = "[object][ref][.][todo]";
+  constexpr const char* kRefTags = "[object][ref]";
 
   class Probe : public yr::obj::RefCounted {
   public:
@@ -33,12 +32,12 @@ namespace {
 
 } // namespace
 
-TEST_CASE("ref_counted: fresh object starts at zero", kTodoTags) {
+TEST_CASE("ref_counted: fresh object starts at zero", kRefTags) {
   Probe probe;
   CHECK(probe.refcount() == 0);
 }
 
-TEST_CASE("ref_counted: ref increments and unref reports zero", kTodoTags) {
+TEST_CASE("ref_counted: ref increments and unref reports zero", kRefTags) {
   // unique_ptr 只负责最终回收；这里只验证 unref() 的返回值语义，不按契约 delete。
   const std::unique_ptr<Probe> probe = std::make_unique<Probe>();
   probe->ref();
@@ -52,7 +51,7 @@ TEST_CASE("ref_counted: ref increments and unref reports zero", kTodoTags) {
   CHECK(probe->refcount() == 0);
 }
 
-TEST_CASE("ref: scope destroys the owned object", kTodoTags) {
+TEST_CASE("ref: scope destroys the owned object", kRefTags) {
   const int baseline = Probe::alive;
   {
     yr::obj::Ref<Probe> ref = yr::obj::make_ref<Probe>();
@@ -63,7 +62,7 @@ TEST_CASE("ref: scope destroys the owned object", kTodoTags) {
   CHECK(Probe::alive == baseline);
 }
 
-TEST_CASE("ref: copy increments and move steals without changing count", kTodoTags) {
+TEST_CASE("ref: copy increments and move steals without changing count", kRefTags) {
   yr::obj::Ref<Probe> first = yr::obj::make_ref<Probe>();
   Probe* const raw = first.get();
   REQUIRE(raw != nullptr);
@@ -79,7 +78,7 @@ TEST_CASE("ref: copy increments and move steals without changing count", kTodoTa
   CHECK(raw->refcount() == 2);
 }
 
-TEST_CASE("ref: reset releases and self assignment is safe", kTodoTags) {
+TEST_CASE("ref: reset releases and self assignment is safe", kRefTags) {
   const int baseline = Probe::alive;
   {
     yr::obj::Ref<Probe> ref = yr::obj::make_ref<Probe>();
@@ -99,7 +98,7 @@ TEST_CASE("ref: reset releases and self assignment is safe", kTodoTags) {
   CHECK(Probe::alive == baseline);
 }
 
-TEST_CASE("ref: base ref owns derived object with virtual destruction", kTodoTags) {
+TEST_CASE("ref: base ref owns derived object with virtual destruction", kRefTags) {
   const int baseline = Probe::alive;
   {
     yr::obj::Ref<Probe> base = yr::obj::make_ref<DerivedProbe>(42);
@@ -110,7 +109,7 @@ TEST_CASE("ref: base ref owns derived object with virtual destruction", kTodoTag
   CHECK(Probe::alive == baseline);
 }
 
-TEST_CASE("ref: make_ref forwards constructor arguments", kTodoTags) {
+TEST_CASE("ref: make_ref forwards constructor arguments", kRefTags) {
   yr::obj::Ref<Probe> ref = yr::obj::make_ref<Probe>(123);
   REQUIRE(ref.valid());
   CHECK(ref->value() == 123);

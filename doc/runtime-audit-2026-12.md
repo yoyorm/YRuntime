@@ -63,7 +63,7 @@
   2. 去掉 `SceneTree::inputState_` 后，`engine/scene`、`engine/input`、`engine/engine` 的依赖边界是否彻底对齐 `check_deps.py`？
 - **验收标准**：`engine/gameplay`、`tests/gameplay`、`pacman.scn` 与 `SceneTree::inputState_` 彻底移除；`yr_render_demo` 支持 Sponza 自由漫游（含 Q/E 升降，修复原键位缺失）；`debug` / `asan` / `check_deps` 全绿。
 
-#### [ ] P0-01 · 修实架构门禁、Sanitizer 覆盖与静默失效测试
+#### [x] P0-01 · 修实架构门禁、Sanitizer 覆盖与静默失效测试 ✅ 2026-12-13
 - **代码证据**：
   - `tools/check_deps.py:82,127-140,165,231-235`（先擦引号再匹配 include，83/83 双引号包含全漏；`yr/render/vk` 误判 `render_iface`；C++14 `'` 数字分隔符截断扫描；`tests/render/` 漏检；自检未扫磁盘目录）
   - `engine/asset/CMakeLists.txt:1-8`（`yr_asset_thirdparty` 不链接 `yr_build_flags`，Debug `-O0` 且 ASan/UBSan/TSan 全无插桩）

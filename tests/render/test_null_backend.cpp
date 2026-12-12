@@ -109,8 +109,28 @@ TEST_CASE("null backend: empty snapshot yields zero draw stats", "[render][null_
 
 TEST_CASE("null backend: shutdown disables the backend", "[render][null_backend]") {
   auto backend = yr::render::create_null_backend();
-  REQUIRE(backend->initialize(BackendConfig{}));
-  backend->shutdown();
+  const RenderSnapshot snapshot = makeSnapshot(3);
 
+  // 未初始化前 present 应安全忽略，不累计渲染统计。
+  backend->present(snapshot);
+  CHECK(backend->last_frame_stats().items == 0);
+  CHECK(backend->last_frame_stats().snapshot_bytes == 0);
+
+  REQUIRE(backend->initialize(BackendConfig{}));
+  backend->present(snapshot);
+  REQUIRE(backend->last_frame_stats().items == 3);
+
+  backend->shutdown();
+  CHECK(backend->last_frame_stats().items == 0);
+  backend->present(snapshot);
+
+  const BackendStats disabled = backend->last_frame_stats();
   CHECK(std::string(backend->name()) == "null");
+  CHECK(disabled.items == 0);
+  CHECK(disabled.draw_calls == 0);
+  CHECK(disabled.triangles == 0);
+  CHECK(disabled.snapshot_bytes == 0);
+  CHECK(disabled.uploaded_assets == 0);
+  CHECK(disabled.released_assets == 0);
+  CHECK(disabled.upload_bytes == 0);
 }

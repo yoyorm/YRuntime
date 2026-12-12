@@ -352,3 +352,29 @@ TEST_CASE("snapshot io: invalid light type is rejected and out untouched", "[ren
   CHECK_FALSE(yr::render::decodeSnapshot(encoded.data(), encoded.size(), out));
   CHECK(sameSnapshot(out, sentinel));
 }
+
+TEST_CASE("snapshot io: multi-vertex mesh round-trips without texture padding", "[render][snapshot_io]") {
+  RenderSnapshot original;
+  original.frame_index = 12;
+
+  MeshUpload mesh;
+  mesh.mesh.value = 77;
+  mesh.vertices.resize(48);
+  for (std::size_t i = 0; i < mesh.vertices.size(); ++i) {
+    mesh.vertices[i].position[0] = static_cast<float>(i);
+    mesh.vertices[i].normal[1] = 1.0F;
+    mesh.vertices[i].uv[0] = 0.5F;
+  }
+  mesh.indices.resize(72);
+  for (std::size_t i = 0; i < mesh.indices.size(); ++i) {
+    mesh.indices[i] = static_cast<std::uint32_t>(i % 48);
+  }
+  original.uploads.meshes.push_back(mesh);
+
+  const std::vector<std::uint8_t> encoded = yr::render::encodeSnapshot(original);
+  CHECK(yr::render::snapshotByteSize(original) == encoded.size());
+
+  RenderSnapshot decoded;
+  REQUIRE(yr::render::decodeSnapshot(encoded.data(), encoded.size(), decoded));
+  CHECK(sameSnapshot(original, decoded));
+}

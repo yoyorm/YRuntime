@@ -105,6 +105,7 @@ TEST_CASE("integration: deterministic headless tick is leak-free and stats-sane"
 
     // NullBackend 由测试拥有，生命周期覆盖整段运行；Engine 只持非拥有指针。
     auto backend = yr::render::create_null_backend();
+    REQUIRE(backend->initialize({}));
     loop.setBackend(backend.get());
 
     // 确定性树：root + 10 子 + 每子 9 孙，另有 1 个中途自杀的 victim。

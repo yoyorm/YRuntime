@@ -97,6 +97,9 @@ int main(int argc, char** argv) {
   yr::engine::Engine engine;
   // backend 由本入口拥有，生命周期覆盖 engine.run()；Engine 只持非拥有指针。
   auto backend = yr::render::create_null_backend();
+  if (!backend->initialize({})) {
+    return 1;
+  }
   engine.setBackend(backend.get());
 
   std::size_t nodeCount = 0;
@@ -165,6 +168,7 @@ int main(int argc, char** argv) {
   summary += " scene_bytes=" + std::to_string(sceneBytes);
   summary += " load_us=" + std::to_string(loadUs);
   YR_LOG_INFO("runtime", summary);
+  backend->shutdown();
 
   return 0;
 }

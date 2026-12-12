@@ -1,8 +1,8 @@
 # P0-01 · 修实架构门禁、第三方 Sanitizer 覆盖与静默失效测试
 
-> **状态**：待 AI 批量执行
+> **状态**：已完成（`feat/m11-v1-push`，2026-12-13）
 > **阶段**：Phase 1 · 工程卫生层（ADR D36，2026-12-05 轻量化修订）
-> **最近更新**：2026-12-05
+> **最近更新**：2026-12-13
 > **关联文档**：`doc/runtime-audit-2026-12.md` §3 `P0-01`、§5 `Q9`、`AGENTS.md` §4
 
 ---
@@ -35,7 +35,7 @@
 
 ## 3. 验收与交付格式
 
-- [ ] `check_deps.py` 对 `#include "vulkan/vulkan.h"`、`#include <yr/render/vk/vulkan_backend.h>`、`10'000` 后非法 `new` 与未登记子目录均能准确拦截；
-- [ ] `compile_commands.json` 证实 `stb_image_impl.cpp` 在 `debug-vk` 含 `-O2`，在 `asan`/`tsan` 含对应 `-fsanitize`；
-- [ ] `test_ref_counted` 7 条用例、多顶点 `snapshot_io` 用例、`./tools/ctest_tsan.sh`、`debug`、`asan` 全绿；
+- [x] `check_deps.py` 对 `#include "vulkan/vulkan.h"`、`#include <yr/render/vk/vulkan_backend.h>`、`10'000` 后非法 `new` 与未登记子目录均能准确拦截；
+- [x] `compile_commands.json` 证实 `stb_image_impl.cpp` 在 `debug-vk` 含 `-O2`，在 `asan`/`tsan` 含对应 `-fsanitize`；
+- [x] `test_ref_counted` 7 条用例、多顶点 `snapshot_io` 用例、`./tools/ctest_tsan.sh`、`debug`、`asan` 全绿；
 - [ ] **交付给用户（严格 ≤ 15 行）**：只用 3–5 句白话总结门禁漏洞修法与 `snapshot_io` 效果，给出 1 条一眼复现命令，并将 `Q9` 关键点用一句话点透。

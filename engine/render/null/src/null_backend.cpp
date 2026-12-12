@@ -11,10 +11,14 @@ namespace yr::render {
 
   void NullBackend::shutdown() {
     initialized_ = false;
+    stats_ = {};
   }
 
   void NullBackend::present(const RenderSnapshot& snapshot) {
     stats_ = {};
+    if (!initialized_) {
+      return;
+    }
     const std::uint64_t itemCount = snapshot.items.size();
     stats_.items = itemCount;
     stats_.draw_calls = itemCount;

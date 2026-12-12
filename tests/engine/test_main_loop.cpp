@@ -801,6 +801,7 @@ TEST_CASE("main_loop: present forwards the snapshot to the injected backend dete
   REQUIRE(tree.setRoot(std::move(root)));
 
   auto backend = yr::render::create_null_backend();
+  REQUIRE(backend->initialize({}));
   loop.setBackend(backend.get());
 
   for (int frame = 0; frame < 4; ++frame) {
@@ -963,6 +964,8 @@ TEST_CASE("main_loop: changing backend resets extracted resource residency", "[e
 
   auto firstBackend = yr::render::create_null_backend();
   auto secondBackend = yr::render::create_null_backend();
+  REQUIRE(firstBackend->initialize({}));
+  REQUIRE(secondBackend->initialize({}));
   loop.setBackend(firstBackend.get());
   loop.tick(1.0 / 60.0);
   CHECK(firstBackend->last_frame_stats().uploaded_assets == 2);

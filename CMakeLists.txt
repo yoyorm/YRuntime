@@ -18,9 +18,34 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)   # 给 clangd / IDE 用
 
-# 公共编译设置：一个 INTERFACE target，所有 yr_* 库链接它 ----
+# 基础编译特性与 Sanitizer 选项：第三方库（yr_asset_thirdparty）也需链接它，
+# 避免 Debug 退化或绕开 ASan/UBSan/TSan 插桩；仅把项目严格警告集留在 yr_build_flags。
+add_library(yr_base_flags INTERFACE)
+target_compile_features(yr_base_flags INTERFACE cxx_std_20)
+
+if(YR_ENABLE_SANITIZERS AND YR_ENABLE_THREAD_SANITIZER)
+    message(FATAL_ERROR "YR_ENABLE_SANITIZERS 与 YR_ENABLE_THREAD_SANITIZER 不能同时开启（ASan 与 TSan 互斥）")
+endif()
+
+if(YR_ENABLE_SANITIZERS)
+    target_compile_options(yr_base_flags INTERFACE
+        -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all)
+    target_link_options(yr_base_flags INTERFACE
+        -fsanitize=address,undefined)
+    message(STATUS "YRuntime: sanitizers = address + undefined")
+endif()
+
+if(YR_ENABLE_THREAD_SANITIZER)
+    target_compile_options(yr_base_flags INTERFACE
+        -fsanitize=thread -fno-omit-frame-pointer)
+    target_link_options(yr_base_flags INTERFACE
+        -fsanitize=thread)
+    message(STATUS "YRuntime: sanitizer = thread")
+endif()
+
+# 公共编译设置：所有 yr_* 自研库链接它（继承 yr_base_flags + 严格警告集） ----
 add_library(yr_build_flags INTERFACE)
-target_compile_features(yr_build_flags INTERFACE cxx_std_20)
+target_link_libraries(yr_build_flags INTERFACE yr_base_flags)
 target_compile_options(yr_build_flags INTERFACE
     -Wall -Wextra -Wpedantic -Wshadow -Wnon-virtual-dtor
     -Wold-style-cast -Wcast-align -Wunused -Woverloaded-virtual
@@ -58,25 +83,4 @@ endif()
 
 if(YR_BUILD_BENCHMARKS)
     add_subdirectory(benchmarks)
-endif()
-
-
-if(YR_ENABLE_SANITIZERS AND YR_ENABLE_THREAD_SANITIZER)
-    message(FATAL_ERROR "YR_ENABLE_SANITIZERS 与 YR_ENABLE_THREAD_SANITIZER 不能同时开启（ASan 与 TSan 互斥）")
-endif()
-
-if(YR_ENABLE_SANITIZERS)
-    target_compile_options(yr_build_flags INTERFACE
-        -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all)
-    target_link_options(yr_build_flags INTERFACE
-        -fsanitize=address,undefined)
-    message(STATUS "YRuntime: sanitizers = address + undefined")
-endif()
-
-if(YR_ENABLE_THREAD_SANITIZER)
-    target_compile_options(yr_build_flags INTERFACE
-        -fsanitize=thread -fno-omit-frame-pointer)
-    target_link_options(yr_build_flags INTERFACE
-        -fsanitize=thread)
-    message(STATUS "YRuntime: sanitizer = thread")
 endif()

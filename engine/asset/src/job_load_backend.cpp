@@ -119,8 +119,9 @@ namespace yr::asset {
       completed_.push_back(std::move(completion));
       queuedBytes_ += bytes;
       --inFlight_;
+      // 持锁唤醒：保证 notify_all() 在 ~JobLoadBackend() 拿到锁并销毁 cv_ 之前结束。
+      cv_.notify_all();
     }
-    cv_.notify_all();
   }
 
 } // namespace yr::asset

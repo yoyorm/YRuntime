@@ -116,12 +116,15 @@ TEST_CASE("engine: owned scene tree releases nodes on destruction", "[engine][en
   CHECK(database.aliveCount() == baseline);
 }
 
-TEST_CASE("engine: run with the real clock meets the frame budget and records stats", "[engine][engine][run][stats]") {
+TEST_CASE("engine: run with the real clock records frame stats", "[engine][engine][run][stats]") {
   Engine engine;
   engine.mainLoop().stats().setReportInterval(0); // 测试静默
 
   engine.run(50);
 
+  const yr::engine::FrameStats& stats = engine.mainLoop().stats();
   CHECK(engine.mainLoop().frameCount() == 50);
-  CHECK(engine.mainLoop().stats().frameCount() == 50);
+  CHECK(stats.frameCount() == 50);
+  CHECK(stats.windowCount() == 50);
+  CHECK(stats.totalMax() > yr::core::Duration{0});
 }

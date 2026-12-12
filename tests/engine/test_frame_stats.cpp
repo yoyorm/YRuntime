@@ -4,11 +4,14 @@
 #include <yr/engine/frame_stats.h>
 
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
 #include <fstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 using yr::core::Duration;
@@ -84,7 +87,12 @@ TEST_CASE("frame_stats: physics steps accumulate across frames", "[engine][frame
 }
 
 TEST_CASE("frame_stats: CSV export writes header and one row per frame", "[engine][frame_stats][csv]") {
-  const std::string path = "/tmp/yr_frame_stats_test.csv";
+  const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+  const auto tid = std::hash<std::thread::id>{}(std::this_thread::get_id());
+  const std::filesystem::path csvPath =
+      std::filesystem::temp_directory_path() /
+      ("yr_frame_stats_test_" + std::to_string(stamp) + "_" + std::to_string(tid) + ".csv");
+  const std::string path = csvPath.string();
   std::remove(path.c_str());
 
   {

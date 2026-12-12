@@ -9,6 +9,6 @@
 | 卡片 | 主题 | 状态 | 对应面试点 |
 |---|---|---|---|
 | [`p0-00-strip-gameplay.md`](p0-00-strip-gameplay.md) | 彻底剥离冗余玩法与 `SceneTree` 跨层后门 | 已完成（`9bda184`） | 分层隔离 |
-| [`p0-01-gates-sanitizers-tests.md`](p0-01-gates-sanitizers-tests.md) | 修实架构门禁、第三方 Sanitizer 与静默失效测试 | 进行中 | `Q9` |
+| [`p0-01-gates-sanitizers-tests.md`](p0-01-gates-sanitizers-tests.md) | 修实架构门禁、第三方 Sanitizer 与静默失效测试 | 已完成 | `Q9` |
 | [`p0-02-object-memory-safety.md`](p0-02-object-memory-safety.md) | 修复对象、内存与事件基础层 UAF / 异常安全 / 假线程安全 | 待执行 | `Q4` |
 | [`p0-03-job-system-hardening.md`](p0-03-job-system-hardening.md) | 修复 `JobSystem` 析构竞态、双重锁与异常死锁 | 待执行 | `Q3` |

@@ -358,7 +358,7 @@ namespace yr::render {
     snapshot.uploads.meshes.resize(static_cast<std::size_t>(meshCount));
     for (MeshUpload& mesh : snapshot.uploads.meshes) {
       std::uint64_t vertexCount = 0;
-      if (!reader.readU64(mesh.mesh.value) || !readCount(reader, vertexCount, kMeshVertexBytes + 8)) {
+      if (!reader.readU64(mesh.mesh.value) || !readCount(reader, vertexCount, kMeshVertexBytes)) {
         return false;
       }
       mesh.vertices.resize(static_cast<std::size_t>(vertexCount));
