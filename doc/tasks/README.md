@@ -15,7 +15,7 @@
 | `P0-04`（见[总账本](../runtime-audit-2026-12.md#p0-04--修复-assetdatabase--jobloadbackend-空转气泡取消与状态一致性)） | 修复 `AssetDatabase` / `JobLoadBackend` 空转气泡、取消与状态一致性 | 待建卡 / 待执行 | `Q2` `Q8` |
 | `P0-05`（见[总账本](../runtime-audit-2026-12.md#p0-05--修复-scenetree--mainloop-生命周期顺序与-uaf)） | 修复 `SceneTree` / `MainLoop` 生命周期顺序、UAF 与 `TransformStore` 去留 | 待建卡 / 待执行 | `Q7` |
 | `P0-06`（见[总账本](../runtime-audit-2026-12.md#p0-06--止血-vulkanbackend-的-gpu-uaf窗口解耦与最小正确性)） | 止血 `VulkanBackend` GPU UAF、255 材质硬上限与 GLFW 窗口解耦 | 待建卡 / 待执行 | `Q1` |
-| `P0-07`（见[总账本](../runtime-audit-2026-12.md#p0-07--建立可信的观测底座tracy--离屏-vulkan--严谨基线)） | 接入 Tracy 与离屏 Vulkan 基线模式，固化改造前实测基线 | 待建卡 / 待执行 | `Q2` `Q10` |
+| `P0-07`（[`p0-07-tracy-integration.md`](p0-07-tracy-integration.md) / [总账本](../runtime-audit-2026-12.md#p0-07--建立可信的观测底座tracy--离屏-vulkan--严谨基线)） | 接入 Tracy 与离屏 Vulkan 基线模式，固化改造前实测基线 | Tracy 底座已完成（待用户 Review；离屏与基线待续） | `Q2` `Q10` |
 
 ---
 

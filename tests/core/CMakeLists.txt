@@ -7,7 +7,8 @@ add_executable(YrTests_core
     test_timer.cpp
     test_string_id.cpp
     test_object_id.cpp
-    test_thread_check.cpp)
+    test_thread_check.cpp
+    test_profile.cpp)
 
 target_link_libraries(YrTests_core PRIVATE
     yr::core

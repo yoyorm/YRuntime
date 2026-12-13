@@ -17,6 +17,7 @@
 
 #include <yr/asset/asset_uid.h>
 #include <yr/asset/texture_loader.h>
+#include <yr/core/profile.h>
 
 namespace yr::asset {
 
@@ -871,6 +872,7 @@ namespace yr::asset {
   } // namespace
 
   [[nodiscard]] bool buildGltfMesh(const GltfDeferredMesh& job, Mesh& out, std::string& error) {
+    YR_PROFILE_ZONE_N("Gltf::buildMesh");
     if (!job.source) {
       error = "缺少 GltfSourceData";
       return false;
@@ -903,7 +905,11 @@ namespace yr::asset {
 
     tinygltf3::Model model;
     tinygltf3::ErrorStack errors;
-    const tg3_error_code code = tinygltf3::parse_file(model, errors, filePath.string().c_str());
+    tg3_error_code code = TG3_OK;
+    {
+      YR_PROFILE_ZONE_N("Gltf::parseFile");
+      code = tinygltf3::parse_file(model, errors, filePath.string().c_str());
+    }
     if (code != TG3_OK) {
       result.error = formatErrors(errors);
       return result;
@@ -949,10 +955,13 @@ namespace yr::asset {
     }
 
     std::vector<std::uint8_t> active(source.nodes_count, 0);
-    for (std::uint32_t index = 0; index < scene.nodes_count; ++index) {
-      GltfNode root;
-      if (buildNode(context, scene.nodes[index], active, root)) {
-        result.scene.roots.push_back(std::move(root));
+    {
+      YR_PROFILE_ZONE_N("Gltf::buildSceneTree");
+      for (std::uint32_t index = 0; index < scene.nodes_count; ++index) {
+        GltfNode root;
+        if (buildNode(context, scene.nodes[index], active, root)) {
+          result.scene.roots.push_back(std::move(root));
+        }
       }
     }
 

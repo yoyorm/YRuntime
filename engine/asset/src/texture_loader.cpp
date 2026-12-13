@@ -5,11 +5,13 @@
 #include <limits>
 
 #include <stb_image.h>
+#include <yr/core/profile.h>
 
 namespace yr::asset {
 
   void downscaleRgba8(const std::uint8_t* pixels, std::uint32_t width, std::uint32_t height, std::uint32_t maxDimension,
                       DecodedTexture& out) {
+    YR_PROFILE_ZONE_N("Texture::downscaleRgba8");
     out.width = 0;
     out.height = 0;
     out.rgba8.clear();
@@ -103,7 +105,11 @@ namespace yr::asset {
     int width = 0;
     int height = 0;
     int channels = 0;
-    stbi_uc* const pixels = stbi_load_from_memory(data, static_cast<int>(size), &width, &height, &channels, 4);
+    stbi_uc* pixels = nullptr;
+    {
+      YR_PROFILE_ZONE_N("Texture::stbiLoad");
+      pixels = stbi_load_from_memory(data, static_cast<int>(size), &width, &height, &channels, 4);
+    }
     if (pixels == nullptr) {
       const char* const reason = stbi_failure_reason();
       error = "纹理解码失败：" + std::string(reason != nullptr ? reason : "stbi_load_from_memory 失败");

@@ -4,8 +4,10 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <string>
 #include <utility>
 #include <vector>
+#include <yr/core/profile.h>
 #include <yr/job/job_system.h>
 
 namespace yr::job {
@@ -37,6 +39,7 @@ namespace yr::job {
   }
 
   void JobSystem::waitFor(const std::shared_ptr<TaskHandle::State>& state) {
+    YR_PROFILE_ZONE_N("JobSystem::waitFor");
     while (1) {
       if (state->completed.load())
         return;
@@ -54,7 +57,9 @@ namespace yr::job {
   JobSystem::JobSystem(std::size_t workerCount) : workerCount_(workerCount) {
     workers_.reserve(workerCount);
     for (std::size_t i = 0; i < workerCount; i++) {
-      workers_.emplace_back([&]() {
+      workers_.emplace_back([&, i]() {
+        const std::string name = "yr.worker." + std::to_string(i);
+        YR_PROFILE_THREAD(name.c_str());
         while (1) {
           Job job;
           if (queue_.wait_pop(job)) {
@@ -124,6 +129,7 @@ namespace yr::job {
   }
 
   void JobSystem::waitAll() {
+    YR_PROFILE_ZONE_N("JobSystem::waitAll");
     bool finish = false;
 
     while (1) {

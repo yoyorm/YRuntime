@@ -74,6 +74,41 @@ class CheckDepsSelfTest(unittest.TestCase):
         self.assertEqual(len(unreg_errs), 1)
         self.assertIn("未登记", unreg_errs[0])
 
+    def test_tracy_include_blocked_outside_whitelist(self) -> None:
+        core_src_errs, inc_count, _ = check_deps.check_source(
+            Path("engine/core/src/leak_tracy.cpp"),
+            "#include <tracy/Tracy.hpp>\n",
+        )
+        scene_errs, _, _ = check_deps.check_source(
+            Path("engine/scene/src/leak_tracy.cpp"),
+            '#include "tracy/Tracy.hpp"\n',
+        )
+        test_errs, _, _ = check_deps.check_source(
+            Path("tests/core/test_profile.cpp"),
+            "#include <tracy/Tracy.hpp>\n",
+        )
+        self.assertEqual(inc_count, 1)
+        self.assertEqual(len(core_src_errs), 1)
+        self.assertIn("Tracy 头文件泄漏", core_src_errs[0])
+        self.assertEqual(len(scene_errs), 1)
+        self.assertIn("Tracy 头文件泄漏", scene_errs[0])
+        self.assertEqual(len(test_errs), 1)
+        self.assertIn("Tracy 头文件泄漏", test_errs[0])
+
+    def test_tracy_include_allowed_in_whitelist_paths(self) -> None:
+        profile_errs, inc1, _ = check_deps.check_source(
+            Path("engine/core/include/yr/core/profile.h"),
+            "#include <tracy/Tracy.hpp>\n",
+        )
+        vk_errs, inc2, _ = check_deps.check_source(
+            Path("engine/render/vulkan/src/vulkan_backend.cpp"),
+            '#include "tracy/TracyVulkan.hpp"\n',
+        )
+        self.assertEqual(inc1, 1)
+        self.assertEqual(profile_errs, [])
+        self.assertEqual(inc2, 1)
+        self.assertEqual(vk_errs, [])
+
 
 if __name__ == "__main__":
     unittest.main()

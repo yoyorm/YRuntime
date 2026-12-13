@@ -21,6 +21,7 @@
 #include <yr/asset/asset_database.h>
 #include <yr/asset/gltf_loader.h>
 #include <yr/core/log.h>
+#include <yr/core/profile.h>
 #include <yr/core/string_id.h>
 #include <yr/core/string_interner.h>
 #include <yr/core/timer.h>
@@ -642,6 +643,7 @@ namespace {
 } // namespace
 
 int main(int argc, char** argv) {
+  YR_PROFILE_THREAD("yr.main");
   Options options;
   if (!parseArgs(argc, argv, options)) {
     printUsage(stderr, argv[0]);
@@ -690,7 +692,11 @@ int main(int argc, char** argv) {
 
     const yr::core::TimePoint gltfStart = std::chrono::steady_clock::now();
     // GltfScene 仅用于构建节点树；资源缓存由 AssetDatabase 持有，节点持自己的 Ref。
-    yr::asset::GltfLoadResult loaded = assets.loadGltfScene(options.gltfPath, loadOptions);
+    yr::asset::GltfLoadResult loaded;
+    {
+      YR_PROFILE_ZONE_N("RenderDemo::loadGltf");
+      loaded = assets.loadGltfScene(options.gltfPath, loadOptions);
+    }
     const double gltfLoadMs = elapsedMs(gltfStart, std::chrono::steady_clock::now());
     if (!loaded) {
       YR_LOG_ERROR("render_demo", options.gltfPath + " 加载失败：" + loaded.error);
@@ -899,13 +905,16 @@ int main(int argc, char** argv) {
       readyMs = wallMs;
     }
 
+    const std::uint64_t rssKb = readRssKb();
+    YR_PROFILE_PLOT_FLOAT("Process.VmRSS_MiB", static_cast<double>(rssKb) / 1024.0);
+
     if (trace) {
       trace << loop.frameCount() << ',' << wallMs << ',' << durationMs(tickDuration) << ','
             << durationMs(loop.lastPump()) << ',' << durationMs(loop.lastExtract()) << ','
             << durationMs(loop.lastPresent()) << ',' << durationMs(loop.lastGc()) << ',' << frameStats.items << ','
             << frameStats.uploaded_assets << ',' << frameStats.upload_bytes << ',' << frameStats.missing_assets << ','
             << assetStats.pending_meshes << ',' << texturePending << ',' << assetStats.resident_count << ','
-            << assetStats.cpu_bytes << ',' << readRssKb() << '\n';
+            << assetStats.cpu_bytes << ',' << rssKb << '\n';
     }
 
     if (!dropQueued && options.dropAt != 0 && ticks == options.dropAt) {

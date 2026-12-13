@@ -9,6 +9,7 @@
 #include <yr/asset/texture_loader.h>
 #include <yr/core/assert.h>
 #include <yr/core/log.h>
+#include <yr/core/profile.h>
 #include <yr/core/thread_check.h>
 #include <yr/job/job_system.h>
 
@@ -206,6 +207,7 @@ namespace yr::asset {
   }
 
   void AssetDatabase::pump(std::size_t maxTextureCompletions, std::size_t maxMeshVertices) {
+    YR_PROFILE_ZONE_N("AssetDB::pump");
     YR_ASSERT_MAIN_THREAD();
     if (maxTextureCompletions == 0) {
       return;
@@ -302,6 +304,7 @@ namespace yr::asset {
   }
 
   void AssetDatabase::pumpMeshes(std::size_t maxMeshVertices) {
+    YR_PROFILE_ZONE_N("AssetDB::pumpMeshes");
     YR_ASSERT_MAIN_THREAD();
     std::size_t builtVertices = 0;
     std::size_t builtJobs = 0;
@@ -372,6 +375,7 @@ namespace yr::asset {
   }
 
   GcStats AssetDatabase::collectGarbage() {
+    YR_PROFILE_ZONE_N("AssetDB::collectGarbage");
     YR_ASSERT_MAIN_THREAD();
     GcStats gc;
 

@@ -18,6 +18,7 @@
 #include <vector>
 
 #include <yr/core/log.h>
+#include <yr/core/profile.h>
 #include <yr/math/mat4.h>
 #include <yr/math/vec3.h>
 #include <yr/render/snapshot_io.h>
@@ -32,6 +33,7 @@
 #include "vk_shadow_pipeline.h"
 #include "vk_surface.h"
 #include "vk_swapchain.h"
+#include "vk_tracy.h"
 
 namespace yr::render {
 
@@ -296,6 +298,7 @@ namespace yr::render {
     std::optional<vk::CommandPool> commandPool;
     std::optional<vk::FrameSync> frameSync;
     std::optional<vk::CommandPool> uploadCommandPool;
+    vk::YrVkTracyContext tracyVk;
     std::optional<::vk::raii::Sampler> sampler;
 
     std::array<FrameBuffer, kFramesInFlight> frameBuffers;
@@ -439,56 +442,59 @@ namespace yr::render {
       std::vector<GpuTexture> gpuTextures;
       stagingBuffers.reserve(uploads.size());
       gpuTextures.reserve(uploads.size());
-      for (const TextureUpload& upload : uploads) {
-        stagingBuffers.emplace_back();
-        StagingBuffer& staging = stagingBuffers.back();
-        ::vk::BufferCreateInfo bufferInfo{};
-        bufferInfo.setSize(upload.rgba8.size())
-            .setUsage(::vk::BufferUsageFlagBits::eTransferSrc)
-            .setSharingMode(::vk::SharingMode::eExclusive);
-        staging.buffer = ::vk::raii::Buffer(raiiDevice, bufferInfo);
-        const ::vk::MemoryRequirements bufferRequirements = staging.buffer.getMemoryRequirements();
-        ::vk::MemoryAllocateInfo bufferAllocateInfo{};
-        bufferAllocateInfo.setAllocationSize(bufferRequirements.size)
-            .setMemoryTypeIndex(findMemoryType(device->physicalDevice(), bufferRequirements.memoryTypeBits,
-                                               ::vk::MemoryPropertyFlagBits::eHostVisible |
-                                                   ::vk::MemoryPropertyFlagBits::eHostCoherent));
-        staging.memory = ::vk::raii::DeviceMemory(raiiDevice, bufferAllocateInfo);
-        staging.buffer.bindMemory(*staging.memory, 0);
-        void* mapped = staging.memory.mapMemory(0, upload.rgba8.size());
-        std::memcpy(mapped, upload.rgba8.data(), upload.rgba8.size());
-        staging.memory.unmapMemory();
+      {
+        YR_PROFILE_ZONE_N("Vulkan::createGpuTextures.AllocCopy");
+        for (const TextureUpload& upload : uploads) {
+          stagingBuffers.emplace_back();
+          StagingBuffer& staging = stagingBuffers.back();
+          ::vk::BufferCreateInfo bufferInfo{};
+          bufferInfo.setSize(upload.rgba8.size())
+              .setUsage(::vk::BufferUsageFlagBits::eTransferSrc)
+              .setSharingMode(::vk::SharingMode::eExclusive);
+          staging.buffer = ::vk::raii::Buffer(raiiDevice, bufferInfo);
+          const ::vk::MemoryRequirements bufferRequirements = staging.buffer.getMemoryRequirements();
+          ::vk::MemoryAllocateInfo bufferAllocateInfo{};
+          bufferAllocateInfo.setAllocationSize(bufferRequirements.size)
+              .setMemoryTypeIndex(findMemoryType(device->physicalDevice(), bufferRequirements.memoryTypeBits,
+                                                 ::vk::MemoryPropertyFlagBits::eHostVisible |
+                                                     ::vk::MemoryPropertyFlagBits::eHostCoherent));
+          staging.memory = ::vk::raii::DeviceMemory(raiiDevice, bufferAllocateInfo);
+          staging.buffer.bindMemory(*staging.memory, 0);
+          void* mapped = staging.memory.mapMemory(0, upload.rgba8.size());
+          std::memcpy(mapped, upload.rgba8.data(), upload.rgba8.size());
+          staging.memory.unmapMemory();
 
-        gpuTextures.emplace_back();
-        GpuTexture& texture = gpuTextures.back();
-        const ::vk::Format format = upload.colorSpace == TextureColorSpace::kLinear ? ::vk::Format::eR8G8B8A8Unorm
-                                                                                    : ::vk::Format::eR8G8B8A8Srgb;
-        ::vk::ImageCreateInfo imageInfo{};
-        imageInfo.setImageType(::vk::ImageType::e2D)
-            .setFormat(format)
-            .setExtent(::vk::Extent3D{upload.width, upload.height, 1})
-            .setMipLevels(1)
-            .setArrayLayers(1)
-            .setSamples(::vk::SampleCountFlagBits::e1)
-            .setTiling(::vk::ImageTiling::eOptimal)
-            .setUsage(::vk::ImageUsageFlagBits::eTransferDst | ::vk::ImageUsageFlagBits::eSampled)
-            .setSharingMode(::vk::SharingMode::eExclusive)
-            .setInitialLayout(::vk::ImageLayout::eUndefined);
-        texture.image = ::vk::raii::Image(raiiDevice, imageInfo);
-        const ::vk::MemoryRequirements imageRequirements = texture.image.getMemoryRequirements();
-        ::vk::MemoryAllocateInfo imageAllocateInfo{};
-        imageAllocateInfo.setAllocationSize(imageRequirements.size)
-            .setMemoryTypeIndex(findMemoryType(device->physicalDevice(), imageRequirements.memoryTypeBits,
-                                               ::vk::MemoryPropertyFlagBits::eDeviceLocal));
-        texture.memory = ::vk::raii::DeviceMemory(raiiDevice, imageAllocateInfo);
-        texture.image.bindMemory(*texture.memory, 0);
+          gpuTextures.emplace_back();
+          GpuTexture& texture = gpuTextures.back();
+          const ::vk::Format format = upload.colorSpace == TextureColorSpace::kLinear ? ::vk::Format::eR8G8B8A8Unorm
+                                                                                      : ::vk::Format::eR8G8B8A8Srgb;
+          ::vk::ImageCreateInfo imageInfo{};
+          imageInfo.setImageType(::vk::ImageType::e2D)
+              .setFormat(format)
+              .setExtent(::vk::Extent3D{upload.width, upload.height, 1})
+              .setMipLevels(1)
+              .setArrayLayers(1)
+              .setSamples(::vk::SampleCountFlagBits::e1)
+              .setTiling(::vk::ImageTiling::eOptimal)
+              .setUsage(::vk::ImageUsageFlagBits::eTransferDst | ::vk::ImageUsageFlagBits::eSampled)
+              .setSharingMode(::vk::SharingMode::eExclusive)
+              .setInitialLayout(::vk::ImageLayout::eUndefined);
+          texture.image = ::vk::raii::Image(raiiDevice, imageInfo);
+          const ::vk::MemoryRequirements imageRequirements = texture.image.getMemoryRequirements();
+          ::vk::MemoryAllocateInfo imageAllocateInfo{};
+          imageAllocateInfo.setAllocationSize(imageRequirements.size)
+              .setMemoryTypeIndex(findMemoryType(device->physicalDevice(), imageRequirements.memoryTypeBits,
+                                                 ::vk::MemoryPropertyFlagBits::eDeviceLocal));
+          texture.memory = ::vk::raii::DeviceMemory(raiiDevice, imageAllocateInfo);
+          texture.image.bindMemory(*texture.memory, 0);
 
-        ::vk::ImageViewCreateInfo viewInfo{};
-        viewInfo.setImage(*texture.image)
-            .setViewType(::vk::ImageViewType::e2D)
-            .setFormat(format)
-            .setSubresourceRange(::vk::ImageSubresourceRange{::vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1});
-        texture.view = ::vk::raii::ImageView(raiiDevice, viewInfo);
+          ::vk::ImageViewCreateInfo viewInfo{};
+          viewInfo.setImage(*texture.image)
+              .setViewType(::vk::ImageViewType::e2D)
+              .setFormat(format)
+              .setSubresourceRange(::vk::ImageSubresourceRange{::vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1});
+          texture.view = ::vk::raii::ImageView(raiiDevice, viewInfo);
+        }
       }
 
       const ::vk::CommandBuffer cmd = uploadCommandPool->commandBuffer(0);
@@ -539,17 +545,21 @@ namespace yr::render {
         cmd.pipelineBarrier2(dependency);
       }
       cmd.end();
-      ::vk::CommandBufferSubmitInfo commandBufferInfo{};
-      commandBufferInfo.setCommandBuffer(cmd);
-      ::vk::SubmitInfo2 submitInfo{};
-      submitInfo.setCommandBufferInfos(commandBufferInfo);
-      device->graphicsQueue().submit2(submitInfo, nullptr);
-      device->graphicsQueue().waitIdle();
+      {
+        YR_PROFILE_ZONE_N("Vulkan::createGpuTextures.WaitIdle");
+        ::vk::CommandBufferSubmitInfo commandBufferInfo{};
+        commandBufferInfo.setCommandBuffer(cmd);
+        ::vk::SubmitInfo2 submitInfo{};
+        submitInfo.setCommandBufferInfos(commandBufferInfo);
+        device->graphicsQueue().submit2(submitInfo, nullptr);
+        device->graphicsQueue().waitIdle();
+      }
 
       return gpuTextures;
     }
 
     void uploadTextures(const std::vector<TextureUpload>& uploads) {
+      YR_PROFILE_ZONE_N("Vulkan::uploadTextures");
       if (uploads.empty()) {
         return;
       }
@@ -625,6 +635,7 @@ namespace yr::render {
     }
 
     void uploadMesh(const MeshUpload& upload) {
+      YR_PROFILE_ZONE_N("Vulkan::uploadMesh");
       if (!upload.mesh.isValid() || meshes.contains(upload.mesh.value)) {
         return;
       }
@@ -719,6 +730,7 @@ namespace yr::render {
     }
 
     void processResourceChanges(const RenderSnapshot& snapshot) {
+      YR_PROFILE_ZONE_N("Vulkan::processResourceChanges");
       for (AssetHandle handle : snapshot.releases.meshes) {
         auto it = meshes.find(handle.value);
         if (it != meshes.end()) {
@@ -760,6 +772,7 @@ namespace yr::render {
       if (device.has_value()) {
         device->raiiDevice().waitIdle();
       }
+      tracyVk.destroy();
       meshes.clear();
       materials.clear();
       textures.clear();
@@ -860,31 +873,39 @@ namespace yr::render {
 
       const std::uint32_t slot = frameSlot_;
       const ::vk::raii::Device& raiiDevice = device->raiiDevice();
-      const ::vk::Result waitResult =
-          raiiDevice.waitForFences(frameSync->inFlight(slot), ::vk::True, std::numeric_limits<std::uint64_t>::max());
-      if (waitResult != ::vk::Result::eSuccess) {
-        YR_LOG_ERROR("render.vk.backend", "waitForFences 失败：" + ::vk::to_string(waitResult));
-        return;
+      {
+        YR_PROFILE_ZONE_N("Vulkan::waitForFences");
+        const ::vk::Result waitResult =
+            raiiDevice.waitForFences(frameSync->inFlight(slot), ::vk::True, std::numeric_limits<std::uint64_t>::max());
+        if (waitResult != ::vk::Result::eSuccess) {
+          YR_LOG_ERROR("render.vk.backend", "waitForFences 失败：" + ::vk::to_string(waitResult));
+          return;
+        }
       }
       // This slot's fence has completed, so resources deferred to it are no longer in use.
       pendingMeshes[slot].clear();
       pendingTextures[slot].clear();
       updateFrameUniforms(slot, snapshot);
 
-      const ::vk::ResultValue<std::uint32_t> acquired = swapchain->raiiHandle().acquireNextImage(
-          std::numeric_limits<std::uint64_t>::max(), frameSync->imageAvailable(slot), nullptr);
-      if (acquired.result == ::vk::Result::eErrorOutOfDateKHR) {
-        (void)tryRecreate();
-        return;
-      }
-      if (acquired.result != ::vk::Result::eSuccess && acquired.result != ::vk::Result::eSuboptimalKHR) {
-        YR_LOG_ERROR("render.vk.backend", "acquireNextImage 失败：" + ::vk::to_string(acquired.result));
-        return;
+      bool acquiredSuboptimal = false;
+      std::uint32_t imageIndex = 0;
+      {
+        YR_PROFILE_ZONE_N("Vulkan::acquireNextImage");
+        const ::vk::ResultValue<std::uint32_t> acquired = swapchain->raiiHandle().acquireNextImage(
+            std::numeric_limits<std::uint64_t>::max(), frameSync->imageAvailable(slot), nullptr);
+        if (acquired.result == ::vk::Result::eErrorOutOfDateKHR) {
+          (void)tryRecreate();
+          return;
+        }
+        if (acquired.result != ::vk::Result::eSuccess && acquired.result != ::vk::Result::eSuboptimalKHR) {
+          YR_LOG_ERROR("render.vk.backend", "acquireNextImage 失败：" + ::vk::to_string(acquired.result));
+          return;
+        }
+        acquiredSuboptimal = acquired.result == ::vk::Result::eSuboptimalKHR;
+        imageIndex = acquired.value;
       }
 
       raiiDevice.resetFences(frameSync->inFlight(slot));
-      const bool acquiredSuboptimal = acquired.result == ::vk::Result::eSuboptimalKHR;
-      const std::uint32_t imageIndex = acquired.value;
       const ::vk::Image image = swapchain->image(imageIndex);
       const ::vk::Extent2D extent = swapchain->extent();
       const ::vk::CommandBuffer cmd = commandPool->commandBuffer(slot);
@@ -894,6 +915,8 @@ namespace yr::render {
       // 阴影 pass 先于主 pass：只写 shadow map，不参与 BackendStats。
       // 限制：depth-only，不做材质采样/alpha mask（当前 Sponza/ToyCar 无 MASK 材质），只支持方向光。
       if (snapshot.shadow.enabled != 0 && shadowMap.has_value() && shadowPipeline.has_value()) {
+        YR_PROFILE_ZONE_N("Vulkan::recordShadowPass");
+        YR_VK_PROFILE_ZONE(tracyVk, cmd, "GPU::ShadowPass");
         const ::vk::ImageSubresourceRange shadowRange{::vk::ImageAspectFlagBits::eDepth, 0, 1, 0, 1};
         ::vk::ImageMemoryBarrier2 toShadowDepth{};
         toShadowDepth.setSrcStageMask(::vk::PipelineStageFlagBits2::eFragmentShader)
@@ -966,134 +989,149 @@ namespace yr::render {
         cmd.pipelineBarrier2(shadowDependency);
       }
 
-      const ::vk::ImageSubresourceRange colorRange{::vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
-      ::vk::ImageMemoryBarrier2 toColorAttachment{};
-      toColorAttachment.setSrcStageMask(::vk::PipelineStageFlagBits2::eColorAttachmentOutput)
-          .setSrcAccessMask(::vk::AccessFlagBits2::eNone)
-          .setDstStageMask(::vk::PipelineStageFlagBits2::eColorAttachmentOutput)
-          .setDstAccessMask(::vk::AccessFlagBits2::eColorAttachmentWrite)
-          .setOldLayout(::vk::ImageLayout::eUndefined)
-          .setNewLayout(::vk::ImageLayout::eColorAttachmentOptimal)
-          .setSrcQueueFamilyIndex(::vk::QueueFamilyIgnored)
-          .setDstQueueFamilyIndex(::vk::QueueFamilyIgnored)
-          .setImage(image)
-          .setSubresourceRange(colorRange);
-      ::vk::DependencyInfo dependency{};
-      dependency.setImageMemoryBarriers(toColorAttachment);
-      cmd.pipelineBarrier2(dependency);
-
-      if (!depthInitialized[slot]) {
-        ::vk::ImageMemoryBarrier2 toDepthAttachment{};
-        toDepthAttachment.setSrcStageMask(::vk::PipelineStageFlagBits2::eNone)
+      {
+        YR_PROFILE_ZONE_N("Vulkan::recordMainPass");
+        const ::vk::ImageSubresourceRange colorRange{::vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
+        ::vk::ImageMemoryBarrier2 toColorAttachment{};
+        toColorAttachment.setSrcStageMask(::vk::PipelineStageFlagBits2::eColorAttachmentOutput)
             .setSrcAccessMask(::vk::AccessFlagBits2::eNone)
-            .setDstStageMask(::vk::PipelineStageFlagBits2::eEarlyFragmentTests |
-                             ::vk::PipelineStageFlagBits2::eLateFragmentTests)
-            .setDstAccessMask(::vk::AccessFlagBits2::eDepthStencilAttachmentRead |
-                              ::vk::AccessFlagBits2::eDepthStencilAttachmentWrite)
+            .setDstStageMask(::vk::PipelineStageFlagBits2::eColorAttachmentOutput)
+            .setDstAccessMask(::vk::AccessFlagBits2::eColorAttachmentWrite)
             .setOldLayout(::vk::ImageLayout::eUndefined)
-            .setNewLayout(::vk::ImageLayout::eDepthAttachmentOptimal)
+            .setNewLayout(::vk::ImageLayout::eColorAttachmentOptimal)
             .setSrcQueueFamilyIndex(::vk::QueueFamilyIgnored)
             .setDstQueueFamilyIndex(::vk::QueueFamilyIgnored)
-            .setImage(depthBuffers[slot].image())
-            .setSubresourceRange(::vk::ImageSubresourceRange{::vk::ImageAspectFlagBits::eDepth, 0, 1, 0, 1});
-        dependency.setImageMemoryBarriers(toDepthAttachment);
+            .setImage(image)
+            .setSubresourceRange(colorRange);
+        ::vk::DependencyInfo dependency{};
+        dependency.setImageMemoryBarriers(toColorAttachment);
+        cmd.pipelineBarrier2(dependency);
+
+        if (!depthInitialized[slot]) {
+          ::vk::ImageMemoryBarrier2 toDepthAttachment{};
+          toDepthAttachment.setSrcStageMask(::vk::PipelineStageFlagBits2::eNone)
+              .setSrcAccessMask(::vk::AccessFlagBits2::eNone)
+              .setDstStageMask(::vk::PipelineStageFlagBits2::eEarlyFragmentTests |
+                               ::vk::PipelineStageFlagBits2::eLateFragmentTests)
+              .setDstAccessMask(::vk::AccessFlagBits2::eDepthStencilAttachmentRead |
+                                ::vk::AccessFlagBits2::eDepthStencilAttachmentWrite)
+              .setOldLayout(::vk::ImageLayout::eUndefined)
+              .setNewLayout(::vk::ImageLayout::eDepthAttachmentOptimal)
+              .setSrcQueueFamilyIndex(::vk::QueueFamilyIgnored)
+              .setDstQueueFamilyIndex(::vk::QueueFamilyIgnored)
+              .setImage(depthBuffers[slot].image())
+              .setSubresourceRange(::vk::ImageSubresourceRange{::vk::ImageAspectFlagBits::eDepth, 0, 1, 0, 1});
+          dependency.setImageMemoryBarriers(toDepthAttachment);
+          cmd.pipelineBarrier2(dependency);
+        }
+
+        {
+          YR_VK_PROFILE_ZONE(tracyVk, cmd, "GPU::MainPass");
+          ::vk::RenderingAttachmentInfo colorAttachment{};
+          colorAttachment.setImageView(swapchain->imageView(imageIndex))
+              .setImageLayout(::vk::ImageLayout::eColorAttachmentOptimal)
+              .setLoadOp(::vk::AttachmentLoadOp::eClear)
+              .setStoreOp(::vk::AttachmentStoreOp::eStore)
+              .setClearValue(::vk::ClearValue{::vk::ClearColorValue{kClearColor}});
+          ::vk::RenderingAttachmentInfo depthAttachment{};
+          depthAttachment.setImageView(depthBuffers[slot].imageView())
+              .setImageLayout(::vk::ImageLayout::eDepthAttachmentOptimal)
+              .setLoadOp(::vk::AttachmentLoadOp::eClear)
+              .setStoreOp(::vk::AttachmentStoreOp::eDontCare)
+              .setClearValue(::vk::ClearValue{::vk::ClearDepthStencilValue{1.0F, 0}});
+          ::vk::RenderingInfo renderingInfo{};
+          renderingInfo.setRenderArea(::vk::Rect2D{{0, 0}, extent})
+              .setLayerCount(1)
+              .setColorAttachments(colorAttachment)
+              .setPDepthAttachment(&depthAttachment);
+          cmd.beginRendering(renderingInfo);
+          cmd.bindPipeline(::vk::PipelineBindPoint::eGraphics, meshPipeline->handle());
+          const std::array<::vk::DescriptorSet, 1> boundSets{*descriptorSets[slot]};
+          cmd.bindDescriptorSets(::vk::PipelineBindPoint::eGraphics, meshPipeline->layout(), 0, boundSets, {});
+          cmd.setViewport(0, ::vk::Viewport{0.0F, static_cast<float>(extent.height), static_cast<float>(extent.width),
+                                            -static_cast<float>(extent.height), 0.0F, 1.0F});
+          cmd.setScissor(0, ::vk::Rect2D{{0, 0}, extent});
+
+          for (const DrawItem& item : snapshot.items) {
+            const auto meshIt = meshes.find(item.mesh.value);
+            const auto materialIt = materials.find(item.material.value);
+            if (meshIt == meshes.end() || materialIt == materials.end()) {
+              ++stats.missing_assets;
+              continue;
+            }
+            const GpuMesh& mesh = meshIt->second;
+            const GpuMaterial& material = materialIt->second;
+            if (!*material.descriptorSet) {
+              ++stats.missing_assets;
+              continue;
+            }
+            const std::array<::vk::DescriptorSet, 1> materialSets{*material.descriptorSet};
+            cmd.bindDescriptorSets(::vk::PipelineBindPoint::eGraphics, meshPipeline->layout(), 1, materialSets, {});
+            const std::array<::vk::Buffer, 1> vertexBuffers{*mesh.buffer};
+            const std::array<::vk::DeviceSize, 1> offsets{0};
+            cmd.bindVertexBuffers(0, vertexBuffers, offsets);
+            cmd.bindIndexBuffer(*mesh.buffer, mesh.vertexBytes, ::vk::IndexType::eUint32);
+
+            vk::MeshPushConstants push{};
+            push.model = toMat4(item.world).m_;
+            push.baseColorFactor = material.baseColorFactor;
+            push.emissiveNormalScale = {material.emissive[0], material.emissive[1], material.emissive[2],
+                                        material.normalScale};
+            push.materialParams = {material.metallic, material.roughness, material.alphaCutoff,
+                                   material.alphaMode == MaterialAlphaMode::kMask ? 1.0F : 0.0F};
+            cmd.pushConstants<vk::MeshPushConstants>(
+                meshPipeline->layout(), ::vk::ShaderStageFlagBits::eVertex | ::vk::ShaderStageFlagBits::eFragment, 0,
+                push);
+            cmd.drawIndexed(mesh.indexCount, 1, 0, 0, 0);
+            ++stats.draw_calls;
+            stats.triangles += mesh.indexCount / 3;
+          }
+          cmd.endRendering();
+        }
+
+        ::vk::ImageMemoryBarrier2 toPresent{};
+        toPresent.setSrcStageMask(::vk::PipelineStageFlagBits2::eColorAttachmentOutput)
+            .setSrcAccessMask(::vk::AccessFlagBits2::eColorAttachmentWrite)
+            .setDstStageMask(::vk::PipelineStageFlagBits2::eNone)
+            .setDstAccessMask(::vk::AccessFlagBits2::eNone)
+            .setOldLayout(::vk::ImageLayout::eColorAttachmentOptimal)
+            .setNewLayout(::vk::ImageLayout::ePresentSrcKHR)
+            .setSrcQueueFamilyIndex(::vk::QueueFamilyIgnored)
+            .setDstQueueFamilyIndex(::vk::QueueFamilyIgnored)
+            .setImage(image)
+            .setSubresourceRange(colorRange);
+        dependency.setImageMemoryBarriers(toPresent);
         cmd.pipelineBarrier2(dependency);
       }
-
-      ::vk::RenderingAttachmentInfo colorAttachment{};
-      colorAttachment.setImageView(swapchain->imageView(imageIndex))
-          .setImageLayout(::vk::ImageLayout::eColorAttachmentOptimal)
-          .setLoadOp(::vk::AttachmentLoadOp::eClear)
-          .setStoreOp(::vk::AttachmentStoreOp::eStore)
-          .setClearValue(::vk::ClearValue{::vk::ClearColorValue{kClearColor}});
-      ::vk::RenderingAttachmentInfo depthAttachment{};
-      depthAttachment.setImageView(depthBuffers[slot].imageView())
-          .setImageLayout(::vk::ImageLayout::eDepthAttachmentOptimal)
-          .setLoadOp(::vk::AttachmentLoadOp::eClear)
-          .setStoreOp(::vk::AttachmentStoreOp::eDontCare)
-          .setClearValue(::vk::ClearValue{::vk::ClearDepthStencilValue{1.0F, 0}});
-      ::vk::RenderingInfo renderingInfo{};
-      renderingInfo.setRenderArea(::vk::Rect2D{{0, 0}, extent})
-          .setLayerCount(1)
-          .setColorAttachments(colorAttachment)
-          .setPDepthAttachment(&depthAttachment);
-      cmd.beginRendering(renderingInfo);
-      cmd.bindPipeline(::vk::PipelineBindPoint::eGraphics, meshPipeline->handle());
-      const std::array<::vk::DescriptorSet, 1> boundSets{*descriptorSets[slot]};
-      cmd.bindDescriptorSets(::vk::PipelineBindPoint::eGraphics, meshPipeline->layout(), 0, boundSets, {});
-      cmd.setViewport(0, ::vk::Viewport{0.0F, static_cast<float>(extent.height), static_cast<float>(extent.width),
-                                        -static_cast<float>(extent.height), 0.0F, 1.0F});
-      cmd.setScissor(0, ::vk::Rect2D{{0, 0}, extent});
-
-      for (const DrawItem& item : snapshot.items) {
-        const auto meshIt = meshes.find(item.mesh.value);
-        const auto materialIt = materials.find(item.material.value);
-        if (meshIt == meshes.end() || materialIt == materials.end()) {
-          ++stats.missing_assets;
-          continue;
-        }
-        const GpuMesh& mesh = meshIt->second;
-        const GpuMaterial& material = materialIt->second;
-        if (!*material.descriptorSet) {
-          ++stats.missing_assets;
-          continue;
-        }
-        const std::array<::vk::DescriptorSet, 1> materialSets{*material.descriptorSet};
-        cmd.bindDescriptorSets(::vk::PipelineBindPoint::eGraphics, meshPipeline->layout(), 1, materialSets, {});
-        const std::array<::vk::Buffer, 1> vertexBuffers{*mesh.buffer};
-        const std::array<::vk::DeviceSize, 1> offsets{0};
-        cmd.bindVertexBuffers(0, vertexBuffers, offsets);
-        cmd.bindIndexBuffer(*mesh.buffer, mesh.vertexBytes, ::vk::IndexType::eUint32);
-
-        vk::MeshPushConstants push{};
-        push.model = toMat4(item.world).m_;
-        push.baseColorFactor = material.baseColorFactor;
-        push.emissiveNormalScale = {material.emissive[0], material.emissive[1], material.emissive[2],
-                                    material.normalScale};
-        push.materialParams = {material.metallic, material.roughness, material.alphaCutoff,
-                               material.alphaMode == MaterialAlphaMode::kMask ? 1.0F : 0.0F};
-        cmd.pushConstants<vk::MeshPushConstants>(
-            meshPipeline->layout(), ::vk::ShaderStageFlagBits::eVertex | ::vk::ShaderStageFlagBits::eFragment, 0, push);
-        cmd.drawIndexed(mesh.indexCount, 1, 0, 0, 0);
-        ++stats.draw_calls;
-        stats.triangles += mesh.indexCount / 3;
-      }
-      cmd.endRendering();
-
-      ::vk::ImageMemoryBarrier2 toPresent{};
-      toPresent.setSrcStageMask(::vk::PipelineStageFlagBits2::eColorAttachmentOutput)
-          .setSrcAccessMask(::vk::AccessFlagBits2::eColorAttachmentWrite)
-          .setDstStageMask(::vk::PipelineStageFlagBits2::eNone)
-          .setDstAccessMask(::vk::AccessFlagBits2::eNone)
-          .setOldLayout(::vk::ImageLayout::eColorAttachmentOptimal)
-          .setNewLayout(::vk::ImageLayout::ePresentSrcKHR)
-          .setSrcQueueFamilyIndex(::vk::QueueFamilyIgnored)
-          .setDstQueueFamilyIndex(::vk::QueueFamilyIgnored)
-          .setImage(image)
-          .setSubresourceRange(colorRange);
-      dependency.setImageMemoryBarriers(toPresent);
-      cmd.pipelineBarrier2(dependency);
+      YR_VK_PROFILE_COLLECT(tracyVk, cmd);
       cmd.end();
 
-      ::vk::SemaphoreSubmitInfo waitSemaphore{};
-      waitSemaphore.setSemaphore(frameSync->imageAvailable(slot))
-          .setStageMask(::vk::PipelineStageFlagBits2::eColorAttachmentOutput);
-      ::vk::CommandBufferSubmitInfo commandBufferInfo{};
-      commandBufferInfo.setCommandBuffer(cmd);
-      ::vk::SemaphoreSubmitInfo signalSemaphore{};
-      signalSemaphore.setSemaphore(frameSync->renderFinished(imageIndex))
-          .setStageMask(::vk::PipelineStageFlagBits2::eColorAttachmentOutput);
-      ::vk::SubmitInfo2 submitInfo{};
-      submitInfo.setWaitSemaphoreInfos(waitSemaphore)
-          .setCommandBufferInfos(commandBufferInfo)
-          .setSignalSemaphoreInfos(signalSemaphore);
-      device->graphicsQueue().submit2(submitInfo, frameSync->inFlight(slot));
+      {
+        YR_PROFILE_ZONE_N("Vulkan::submit");
+        ::vk::SemaphoreSubmitInfo waitSemaphore{};
+        waitSemaphore.setSemaphore(frameSync->imageAvailable(slot))
+            .setStageMask(::vk::PipelineStageFlagBits2::eColorAttachmentOutput);
+        ::vk::CommandBufferSubmitInfo commandBufferInfo{};
+        commandBufferInfo.setCommandBuffer(cmd);
+        ::vk::SemaphoreSubmitInfo signalSemaphore{};
+        signalSemaphore.setSemaphore(frameSync->renderFinished(imageIndex))
+            .setStageMask(::vk::PipelineStageFlagBits2::eColorAttachmentOutput);
+        ::vk::SubmitInfo2 submitInfo{};
+        submitInfo.setWaitSemaphoreInfos(waitSemaphore)
+            .setCommandBufferInfos(commandBufferInfo)
+            .setSignalSemaphoreInfos(signalSemaphore);
+        device->graphicsQueue().submit2(submitInfo, frameSync->inFlight(slot));
+      }
       depthInitialized[slot] = true;
 
       const ::vk::SwapchainKHR swapchainHandle = swapchain->handle();
       const ::vk::Semaphore renderFinished = frameSync->renderFinished(imageIndex);
       const ::vk::PresentInfoKHR presentInfo{1, &renderFinished, 1, &swapchainHandle, &imageIndex, nullptr, nullptr};
-      const ::vk::Result presentResult = device->presentQueue().presentKHR(presentInfo);
+      ::vk::Result presentResult = ::vk::Result::eSuccess;
+      {
+        YR_PROFILE_ZONE_N("Vulkan::presentKHR");
+        presentResult = device->presentQueue().presentKHR(presentInfo);
+      }
       frameSlot_ = (frameSlot_ + 1) % frameSync->framesInFlight();
 
       if (presentResult != ::vk::Result::eSuccess && presentResult != ::vk::Result::eSuboptimalKHR &&
@@ -1149,6 +1187,7 @@ namespace yr::render {
           .setMaxLod(0.0F);
       impl_->sampler.emplace(impl_->device->raiiDevice(), samplerInfo);
       impl_->uploadCommandPool.emplace(*impl_->device, 1);
+      impl_->tracyVk.init(impl_->device->physicalDevice(), *impl_->device, impl_->uploadCommandPool->commandBuffer(0));
       impl_->createFrameResources();
       impl_->createDefaultTextures();
       impl_->transitionShadowToShaderRead();
@@ -1169,6 +1208,7 @@ namespace yr::render {
   }
 
   void VulkanBackend::present(const RenderSnapshot& snapshot) {
+    YR_PROFILE_ZONE_N("Vulkan::present");
     impl_->stats = BackendStats{};
     impl_->stats.items = snapshot.items.size();
     impl_->stats.snapshot_bytes = snapshotByteSize(snapshot);

@@ -2,6 +2,7 @@
 #include <cstddef>
 #include <yr/asset/asset_database.h>
 #include <yr/core/log.h>
+#include <yr/core/profile.h>
 #include <yr/engine/main_loop.h>
 #include <yr/event/event_bus.h>
 #include <yr/input/input_system.h>
@@ -37,6 +38,7 @@ namespace yr::engine {
   }
 
   void MainLoop::tick(double realDelta) {
+    YR_PROFILE_ZONE_N("MainLoop::tick");
     realDelta_ = realDelta;      // 进入阶段 0 前暂存本帧 real delta；beginFrame 算 gameDelta 并累积物理
     (void)frameTimer_.restart(); // 整帧计时的起点
     (void)phaseTimer_.restart();
@@ -78,6 +80,7 @@ namespace yr::engine {
   }
 
   void MainLoop::pollInput() {
+    YR_PROFILE_ZONE_N("MainLoop::pollInput");
     if (inputSystem_ != nullptr) {
       inputSystem_->beginFrame();
     }
@@ -88,10 +91,12 @@ namespace yr::engine {
   }
 
   void MainLoop::flushEvents() {
+    YR_PROFILE_ZONE_N("MainLoop::flushEvents");
     eventBus_.flush(); // 安全点：派发上一帧 post 的事件
   }
 
   void MainLoop::pumpAssets() {
+    YR_PROFILE_ZONE_N("MainLoop::pumpAssets");
     // 阶段 4：每条 tick 最多安装 1 个纹理 completion，并按顶点预算安装 mesh job。
     if (assetDatabase_ != nullptr) {
       assetDatabase_->pump(asset::kDefaultTextureCompletionsPerPump);
@@ -103,6 +108,7 @@ namespace yr::engine {
   }
 
   void MainLoop::physicsSteps() {
+    YR_PROFILE_ZONE_N("MainLoop::physicsSteps");
     // 累加器攒够一步就派发；上限防止一帧卡太久追赶不完
     int steps = 0;
     while (accumulator_ >= kPhysicsStep && steps < kMaxPhysicsSteps) {
@@ -125,30 +131,36 @@ namespace yr::engine {
   }
 
   void MainLoop::processPhase() {
+    YR_PROFILE_ZONE_N("MainLoop::processPhase");
     sceneTree_.process(static_cast<float>(gameDelta_));
   }
 
   void MainLoop::postProcess() {
+    YR_PROFILE_ZONE_N("MainLoop::postProcess");
     sceneTree_.refreshTransforms();
   }
 
   void MainLoop::applyStructure() {
+    YR_PROFILE_ZONE_N("MainLoop::applyStructure");
     sceneTree_.flushDeletions();
   }
 
   void MainLoop::extractRender() {
+    YR_PROFILE_ZONE_N("MainLoop::extractRender");
     snapshot_.frame_index = frameIndex();
     renderExtract_.setShadow(shadow_);
     renderExtract_.extract(sceneTree_, camera_, snapshot_);
   }
 
   void MainLoop::present() {
+    YR_PROFILE_ZONE_N("MainLoop::present");
     if (backend_ != nullptr) {
       backend_->present(snapshot_);
     }
   }
 
   void MainLoop::collectGarbage() {
+    YR_PROFILE_ZONE_N("MainLoop::collectGarbage");
     // 卸载仅剩 DB 持有的资源；GPU 延迟销毁后端在 present 处理
     if (assetDatabase_ != nullptr) {
       (void)assetDatabase_->collectGarbage();
@@ -159,6 +171,7 @@ namespace yr::engine {
     const core::Duration endFrameCost = phaseTimer_.elapsed();
     phaseDurations_[static_cast<std::size_t>(Phase::kEndFrame)] = endFrameCost;
     stats_.recordFrame(frameTimer_.elapsed(), phaseDurations_, physicsStepsFrame_);
+    YR_PROFILE_FRAME();
   }
 
 } // namespace yr::engine

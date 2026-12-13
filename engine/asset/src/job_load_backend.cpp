@@ -5,6 +5,7 @@
 #include <utility>
 #include <vector>
 
+#include <yr/core/profile.h>
 #include <yr/job/job_system.h>
 
 namespace yr::asset {
@@ -79,6 +80,7 @@ namespace yr::asset {
   }
 
   void JobLoadBackend::execute(LoadRequest request) {
+    YR_PROFILE_ZONE_N("JobLoad::execute");
     LoadCompletion completion;
     completion.uid = request.uid;
     completion.resPath = request.resPath;
@@ -88,22 +90,34 @@ namespace yr::asset {
     try {
       if (access_ == nullptr) {
         completion.error = "JobLoadBackend 未绑定 IFileAccess";
-      } else if (!access_->readFile(request.resPath, completion.payload, completion.error)) {
-        completion.payload.clear();
-        if (completion.error.empty()) {
-          completion.error = "JobLoadBackend 读取文件失败";
+      } else {
+        bool readOk = false;
+        {
+          YR_PROFILE_ZONE_N("JobLoad::readFile");
+          readOk = access_->readFile(request.resPath, completion.payload, completion.error);
         }
-      } else if (completion.kind == ResourceKind::kTexture) {
-        // 解码在 worker 内完成：主线程 pump 只负责安装。
-        DecodedTexture decoded;
-        std::string decodeError;
-        if (!decodeRgba8(completion.payload.data(), completion.payload.size(), request.maxDimension, decoded,
-                         decodeError)) {
-          completion.error = decodeError.empty() ? "纹理解码失败" : decodeError;
-        } else {
-          completion.decoded = std::move(decoded);
+        if (!readOk) {
+          completion.payload.clear();
+          if (completion.error.empty()) {
+            completion.error = "JobLoadBackend 读取文件失败";
+          }
+        } else if (completion.kind == ResourceKind::kTexture) {
+          // 解码在 worker 内完成：主线程 pump 只负责安装。
+          DecodedTexture decoded;
+          std::string decodeError;
+          bool decodeOk = false;
+          {
+            YR_PROFILE_ZONE_N("JobLoad::decodeTexture");
+            decodeOk = decodeRgba8(completion.payload.data(), completion.payload.size(), request.maxDimension, decoded,
+                                   decodeError);
+          }
+          if (!decodeOk) {
+            completion.error = decodeError.empty() ? "纹理解码失败" : decodeError;
+          } else {
+            completion.decoded = std::move(decoded);
+          }
+          std::vector<std::uint8_t>().swap(completion.payload);
         }
-        std::vector<std::uint8_t>().swap(completion.payload);
       }
     } catch (const std::exception& exception) {
       completion.payload.clear();
@@ -114,14 +128,20 @@ namespace yr::asset {
     }
 
     const std::size_t bytes = completion.decoded.rgba8.size() + completion.payload.size();
+    std::size_t inFlightSnapshot = 0;
+    std::size_t queuedBytesSnapshot = 0;
     {
       std::lock_guard lock(mutex_);
       completed_.push_back(std::move(completion));
       queuedBytes_ += bytes;
       --inFlight_;
+      inFlightSnapshot = inFlight_;
+      queuedBytesSnapshot = queuedBytes_;
       // 持锁唤醒：保证 notify_all() 在 ~JobLoadBackend() 拿到锁并销毁 cv_ 之前结束。
       cv_.notify_all();
     }
+    YR_PROFILE_PLOT_INT("Asset.InFlight", inFlightSnapshot);
+    YR_PROFILE_PLOT_FLOAT("Asset.QueuedMiB", static_cast<double>(queuedBytesSnapshot) / (1024.0 * 1024.0));
   }
 
 } // namespace yr::asset

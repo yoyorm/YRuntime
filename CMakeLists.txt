@@ -12,6 +12,10 @@ option(YR_ENABLE_THREAD_SANITIZER "Enable ThreadSanitizer (mutually exclusive wi
 option(YR_ENABLE_ASSERTS "Enable runtime assertions" ON)
 option(YR_ENABLE_LOG "Enable logging" ON)
 option(YR_ENABLE_DEBUG_LOG "Compile in DEBUG-level logging (stripped in release)" ON)
+option(YR_ENABLE_TRACY "Enable Tracy profiler instrumentation" OFF)
+option(YR_TRACY_ON_DEMAND "Only record Tracy profile data when profiler is connected" ON)
+set(YR_TRACY_SOURCE_DIR "" CACHE PATH "Optional local path to Tracy source tree")
+set(YR_TRACY_GIT_TAG "v0.11.1" CACHE STRING "Tracy git tag when fetching")
 
 # 输出目录统一
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
@@ -50,6 +54,10 @@ target_compile_options(yr_build_flags INTERFACE
     -Wall -Wextra -Wpedantic -Wshadow -Wnon-virtual-dtor
     -Wold-style-cast -Wcast-align -Wunused -Woverloaded-virtual
     $<$<BOOL:${YR_WARNINGS_AS_ERRORS}>:-Werror>)
+
+if(YR_ENABLE_TRACY)
+    include(cmake/YrTracy.cmake)
+endif()
 
 # 子目录（按依赖方向排列：core → math → object ...）
 add_subdirectory(engine/core)

@@ -8,11 +8,13 @@
     python3 tools/check_deps.py            # 检查，有问题退出码 1
     python3 tools/check_deps.py -v         # 额外打印扫描统计
 
-它检查三件事：
+它检查四件事：
   1. 反向依赖：某层 include 了它不允许 include 的层（例：core 里出现 <yr/scene/...>）
   2. 禁用符号：裸 new / delete（= delete 与 operator new 除外）
   3. 图形 API 泄漏：vulkan / GLFW 头文件出现在 engine/render/vulkan/ 之外
      （这是"Runtime 与 Renderer 解耦"的硬指标，见 00-vision.md §4.3）
+  4. Tracy 头文件泄漏：tracy/ 头文件出现在 engine/core/include/yr/core/profile.h 与
+     engine/render/vulkan/ 之外
 """
 
 from __future__ import annotations
@@ -95,6 +97,11 @@ SKIP_DIR_NAMES = {"build", ".git", ".cache", "third_party", "out", ".github"}
 # 图形 API 头文件：只允许出现在这些目录里
 GRAPHIC_INCLUDE_RE = re.compile(r'#\s*include\s*[<"](vulkan/|vk_video/|GLFW/|glfw3)')
 GRAPHIC_ALLOWED_DIRS = ("engine/render/vulkan/",)
+
+# Tracy 头文件：只允许出现在 profile.h 封装头与 Vulkan 渲染后端里
+TRACY_INCLUDE_RE = re.compile(r'#\s*include\s*[<"]tracy/')
+TRACY_ALLOWED_FILES = ("engine/core/include/yr/core/profile.h",)
+TRACY_ALLOWED_DIRS = ("engine/render/vulkan/",)
 
 # 禁用符号。在剥离注释与字符串/字符字面量后再匹配，避免误报。
 NEW_RE = re.compile(r"\bnew\b")
@@ -327,6 +334,12 @@ def check_source(rel: Path, raw: str) -> tuple[list[str], int, str | None]:
                         f"{rel_posix}:{lineno}: 图形 API 头文件泄漏（#include \"{inc}\"）。"
                         f"只有 {'、'.join(GRAPHIC_ALLOWED_DIRS)} 可以 include vulkan/GLFW"
                         f"（见 00-vision.md §4.3 的解耦硬指标）"
+                    )
+            if TRACY_INCLUDE_RE.search(c_line):
+                if rel_posix not in TRACY_ALLOWED_FILES and not rel_posix.startswith(TRACY_ALLOWED_DIRS):
+                    errors.append(
+                        f"{rel_posix}:{lineno}: Tracy 头文件泄漏（#include \"{inc}\"）。"
+                        f"只有 {'、'.join(TRACY_ALLOWED_FILES)} 与 {'、'.join(TRACY_ALLOWED_DIRS)} 可以 include tracy/"
                     )
 
         # ---- 2. 禁用符号（剥离字符串/字符字面量后匹配） ----

@@ -9,6 +9,7 @@
 #include <vector>
 
 #include <yr/asset/resource_types.h>
+#include <yr/core/profile.h>
 #include <yr/scene/light_node.h>
 #include <yr/scene/mesh_instance_node.h>
 #include <yr/scene/node.h>
@@ -40,6 +41,7 @@ namespace yr::engine {
     }
 
     void appendTexture(const asset::Texture& texture, render::RenderSnapshot& out) {
+      YR_PROFILE_ZONE_N("RenderExtract::copyTexture");
       render::TextureUpload upload;
       upload.texture.value = texture.uid().value;
       upload.width = texture.width;
@@ -52,6 +54,7 @@ namespace yr::engine {
 
     void appendReleases(const std::unordered_set<asset::AssetUID>& resident,
                         const std::unordered_set<asset::AssetUID>& current, std::vector<render::AssetHandle>& out) {
+      YR_PROFILE_ZONE_N("RenderExtract::diffReleases");
       std::vector<asset::AssetUID> removed;
       for (asset::AssetUID uid : resident) {
         if (!current.contains(uid)) {
@@ -193,6 +196,7 @@ namespace yr::engine {
 
   void RenderExtractSystem::extract(const scene::SceneTree& tree, const render::CameraPod& camera,
                                     render::RenderSnapshot& out) {
+    YR_PROFILE_ZONE_N("RenderExtract::extract");
     out.camera = camera;
     out.lightCount = 0;
     out.lights = {};
@@ -209,6 +213,7 @@ namespace yr::engine {
     std::unordered_set<asset::AssetUID> currentMaterials;
     std::unordered_set<asset::AssetUID> currentTextures;
     if (const scene::Node* const root = tree.root(); root != nullptr) {
+      YR_PROFILE_ZONE_N("RenderExtract::collectTree");
       collectPreorder(*root, out, residentMeshes_, residentMaterials_, residentTextures_, currentMeshes,
                       currentMaterials, currentTextures);
     }

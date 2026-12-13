@@ -82,6 +82,26 @@
             "cacheVariables": {
                 "YR_BUILD_VULKAN_BACKEND": "ON"
             }
+        },
+        {
+            "name": "profile",
+            "displayName": "Profile（RelWithDebInfo + Tracy）",
+            "inherits": "base",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+                "YR_ENABLE_TRACY": "ON",
+                "YR_ENABLE_ASSERTS": "OFF",
+                "YR_ENABLE_LOG": "ON",
+                "YR_ENABLE_DEBUG_LOG": "OFF"
+            }
+        },
+        {
+            "name": "profile-vk",
+            "displayName": "Profile + Vulkan 后端",
+            "inherits": "profile",
+            "cacheVariables": {
+                "YR_BUILD_VULKAN_BACKEND": "ON"
+            }
         }
     ],
     "buildPresets": [
@@ -116,6 +136,14 @@
         {
             "name": "release-vk",
             "configurePreset": "release-vk"
+        },
+        {
+            "name": "profile",
+            "configurePreset": "profile"
+        },
+        {
+            "name": "profile-vk",
+            "configurePreset": "profile-vk"
         }
     ],
     "testPresets": [
@@ -150,6 +178,13 @@
         {
             "name": "debug-vk",
             "configurePreset": "debug-vk",
+            "output": {
+                "outputOnFailure": true
+            }
+        },
+        {
+            "name": "profile",
+            "configurePreset": "profile",
             "output": {
                 "outputOnFailure": true
             }
