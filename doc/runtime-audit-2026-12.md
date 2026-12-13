@@ -289,4 +289,4 @@
 2. **讨论方案拍板**：你先回答卡片里的「动手前先想清」，给出架构取舍，AI 挑刺补盲区；
 3. **你手写核心，AI 补外围**：核心数据结构、同步原语、Staging Ring 与流式控制流由你纯手写；外围胶水与扩展测试交由 AI；
 4. **新对话毒舌 Review + 压测绿灯**：独立新会话审查 diff 并跑通 `debug` / `asan` / `tsan` / `check_format` / `check_deps`；
-5. **写“为什么”的 Commit + 3 分钟脱稿面试收口**：正文记清“为什么这么改 + 代价 + 数据变化”，过关对应 `Q1`–`Q10` 后勾选本文档与 `02-roadmap.md` checkbox。
+5. **简洁单行 Commit + 说明落盘文档**：Commit 只保留单行 subject（`<type>(<scope>): <做什么>`），把为什么这样改、关键取舍与实测数据写入 `doc/tasks/` 对应卡片（或 `doc/06-decisions.md`），过关对应 `Q1`–`Q10` 后勾选本文档与 `02-roadmap.md` checkbox。

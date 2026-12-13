@@ -321,7 +321,7 @@ handler 目前非线程安全，约定在启动线程前设置（M10 修）。
 | 项 | 约定 |
 |---|---|
 | 分支 | 主干 `master`（或改 `main`）；功能分支 `feat/<m>-<slug>`、`fix/...`、`refactor/...`、`doc/...` |
-| commit message | Conventional Commits：`feat(scene): add deferred deletion to SceneTree`；正文写**为什么**，不写做了什么（diff 已经说明） |
+| commit message | Conventional Commits 简洁单行 subject：`feat(scene): add deferred deletion to SceneTree`；设计说明、取舍与验证结果统一写入 `doc/tasks/` 或 `doc/06-decisions.md`，不堆在 commit 正文 |
 | commit 粒度 | 一个 commit = 一个可独立构建 + 测试通过的变更。**禁止**"周末一次性提交 3000 行" |
 | tag | 每个里程碑收口打 `v0.M4` 之类 |
 | `.gitignore` | `build*/`、`out/`、`.cache/`、`*.yrpak`、`compile_commands.json`（或反过来提交它，二选一并坚持）、`.vscode/` 部分 |

@@ -81,5 +81,6 @@ DISPLAY=:99 ./build/debug-vk/bin/yr_render_demo --frames 60
 
 ## 7. 提交风格
 
-- subject 简洁写清做什么（需要时一句话收口，不堆砌冗长套话）；重要架构取舍记录在 `doc/06-decisions.md`。
+- Commit message **仅使用简洁单行 subject**（`<type>(<scope>): <一句话做什么>`），**不写多行说明或正文**；
+- 改动原因、关键取舍、防过度设计边界与实测验证记录统一写入文档（任务细节与实测数据记在 `doc/tasks/` 对应卡片，架构级取舍记在 `doc/06-decisions.md`，层契约记在 `doc/layers/<层>.md`）。
 - 已提交的代码必须编译通过、相关 `asan`/`tsan` 测试全绿。

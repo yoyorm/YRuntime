@@ -39,3 +39,17 @@
 - [x] `compile_commands.json` 证实 `stb_image_impl.cpp` 在 `debug-vk` 含 `-O2`，在 `asan`/`tsan` 含对应 `-fsanitize`；
 - [x] `test_ref_counted` 7 条用例、多顶点 `snapshot_io` 用例、`./tools/ctest_tsan.sh`、`debug`、`asan` 全绿；
 - [ ] **交付给用户（严格 ≤ 15 行）**：只用 3–5 句白话总结门禁漏洞修法与 `snapshot_io` 效果，给出 1 条一眼复现命令，并将 `Q9` 关键点用一句话点透。
+
+---
+
+## 4. 实施说明与实测记录（`96ffa94`）
+
+- **核心改动**：
+  - [tools/check_deps.py](../../tools/check_deps.py) 改用注释/字面量双通道扫描：匹配 `#include` 时保留双引号内容（修复此前 82/83 条双引号包含漏检），匹配裸 `new`/`delete` 时正确跳过 `10'000` 数字分隔符与 `R"(...)"`；细化 `yr/render/vk`→`render_vulkan`、`yr/render/null`→`render_null`，并补 7 项正反例自测 [tools/test_check_deps.py](../../tools/test_check_deps.py)；
+  - 根 [CMakeLists.txt](../../CMakeLists.txt) 与 [engine/asset/CMakeLists.txt](../../engine/asset/CMakeLists.txt) 拆出 `yr_base_flags`（C++20 + Sanitizer）与 `yr_build_flags`（严格告警），`yr_asset_thirdparty` 仅链 `yr_base_flags` 并在 Debug 下开 `-O2`；[.github/workflows/ci.yml](../../.github/workflows/ci.yml) 接入 `tsan` 与自测门禁；
+  - 移除 [test_ref_counted.cpp](../../tests/object/test_ref_counted.cpp) `[.]` 隐藏标签；修复 [snapshot_io.cpp:361](../../engine/render/iface/src/snapshot_io.cpp#L361) `kMeshVertexBytes + 8` 错位并补 48 顶点网格往返测试；为 `NullBackend::present()` 补 `initialized_` 校验；修复 [job_load_backend.cpp:117-124](../../engine/asset/src/job_load_backend.cpp#L117-L124) `cv_.notify_all()` 在释放 `mutex_` 后调用导致的析构数据竞争。
+- **关键取舍**：拆 `yr_base_flags`/`yr_build_flags` 让第三方库吃 Sanitizer 与 `-O2`，而不修改第三方代码也不放宽项目 `-Werror`；持锁唤醒保证 `execute()` 严格早于 `~JobLoadBackend()` 销毁 `cv_`。
+- **实测结果**：
+  - `./tools/check_format.sh` 通过；`test_check_deps.py` **7/7 OK**；`check_deps.py` 扫描 212 文件 / 1443 条 `#include` 通过；
+  - `compile_commands.json` 证实 `stb_image_impl.cpp`、`tinygltf_impl.cpp` 在 `debug-vk` 含 `-O2`，在 `asan`/`tsan` 含 `-O2` 及各自 `-fsanitize`；
+  - 打开第三方 `-O2` + TSan 后抓出并清零 `JobLoadBackend` 24 项失败；`debug`（6.23s）、`asan`（19.17s）、`tsan`（43.63s）、`debug-vk`（148 targets 编译 + 6.99s 测试）均 **611/611 全绿**。
