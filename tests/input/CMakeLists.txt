@@ -8,4 +8,4 @@ target_link_libraries(YrTests_input PRIVATE
     yr_test_support
     Catch2::Catch2WithMain)
 
-catch_discover_tests(YrTests_input)
+add_test(NAME YrTests_input COMMAND YrTests_input)

@@ -307,11 +307,12 @@ TEST_CASE("asset db: loadGltfScene reuses resources and tracks stats", "[asset][
   yr::obj::ObjectDB& objectDatabase = yr::obj::globalObjectDB();
   const std::size_t baseline = objectDatabase.aliveCount();
 
-  AssetDatabase database(YR_TEST_ASSET_ROOT);
+  AssetDatabase database(YR_TEST_FIXTURE_ROOT);
   {
-    const GltfLoadResult first = database.loadGltfScene("res://models/ToyCar/ToyCar.gltf", GltfLoadOptions{});
+    const GltfLoadResult first = database.loadGltfScene("res://textured_triangle.gltf", GltfLoadOptions{});
     CAPTURE(first.error);
     REQUIRE(first.ok);
+    CHECK(first.pendingMeshes.empty());
 
     const AssetStats firstStats = database.stats();
     CHECK(firstStats.resident_count > 0);
@@ -325,11 +326,13 @@ TEST_CASE("asset db: loadGltfScene reuses resources and tracks stats", "[asset][
 
     const AssetUID meshUid = mesh->uid();
     CHECK(meshUid.valid());
+    CHECK(database.state(meshUid) == LoadState::kReady);
+    CHECK(database.error(meshUid).empty());
     CHECK(database.contains(meshUid));
     CHECK(database.findAs<Mesh>(meshUid).get() == mesh.get());
     CHECK_FALSE(database.pathFor(meshUid).empty());
 
-    const GltfLoadResult second = database.loadGltfScene("res://models/ToyCar/ToyCar.gltf", GltfLoadOptions{});
+    const GltfLoadResult second = database.loadGltfScene("res://textured_triangle.gltf", GltfLoadOptions{});
     CAPTURE(second.error);
     REQUIRE(second.ok);
     REQUIRE_FALSE(second.scene.roots.empty());
@@ -350,24 +353,6 @@ TEST_CASE("asset db: loadGltfScene reuses resources and tracks stats", "[asset][
   CHECK(database.stats().resident_count == 0);
   CHECK(database.stats().cpu_bytes == 0);
   CHECK(objectDatabase.aliveCount() == baseline);
-}
-
-TEST_CASE("asset db: synchronous gltf resources report cache state", "[asset][asset_db][gltf]") {
-  AssetDatabase database(YR_TEST_ASSET_ROOT);
-
-  const GltfLoadResult loaded = database.loadGltfScene("res://models/ToyCar/ToyCar.gltf", GltfLoadOptions{});
-  CAPTURE(loaded.error);
-  REQUIRE(loaded.ok);
-  REQUIRE_FALSE(loaded.scene.roots.empty());
-  REQUIRE_FALSE(loaded.scene.roots[0].primitives.empty());
-
-  const yr::obj::Ref<Mesh> mesh = loaded.scene.roots[0].primitives[0].mesh;
-  REQUIRE(mesh.valid());
-  const AssetUID meshUid = mesh->uid();
-  REQUIRE(meshUid.valid());
-
-  CHECK(database.state(meshUid) == LoadState::kReady);
-  CHECK(database.error(meshUid).empty());
 }
 
 TEST_CASE("asset db: loadGltfScene failure leaves cache untouched", "[asset][asset_db][gltf]") {
@@ -449,11 +434,11 @@ TEST_CASE("asset db: loadGltfScene defers textures and pump fills placeholders",
 }
 
 TEST_CASE("asset db: deferred meshes install one per pump", "[asset][asset_db][gltf][mesh]") {
-  AssetDatabase database(YR_TEST_ASSET_ROOT);
+  AssetDatabase database(YR_TEST_FIXTURE_ROOT);
   GltfLoadOptions options;
   options.deferMeshes = true;
 
-  const GltfLoadResult loaded = database.loadGltfScene("res://models/ToyCar/ToyCar.gltf", options);
+  const GltfLoadResult loaded = database.loadGltfScene("res://multi_triangle.gltf", options);
   CAPTURE(loaded.error);
   REQUIRE(loaded.ok);
   CHECK(loaded.pendingMeshes.empty());
@@ -473,7 +458,8 @@ TEST_CASE("asset db: deferred meshes install one per pump", "[asset][asset_db][g
     CHECK(mesh->hasBounds);
   }
 
-  database.pump(1);
+  // 每个三角形 3 个顶点，预算 3 保证每次 pump 只安装 1 个 mesh。
+  database.pump(1, 3);
   CHECK(database.stats().pending_meshes == 2);
   CHECK(countReady(database, uids) == 1);
 
@@ -481,8 +467,8 @@ TEST_CASE("asset db: deferred meshes install one per pump", "[asset][asset_db][g
   database.pump(1, 0);
   CHECK(database.stats().pending_meshes == 2);
 
-  database.pump(1);
-  database.pump(1);
+  database.pump(1, 3);
+  database.pump(1, 3);
   CHECK(database.stats().pending_meshes == 0);
   CHECK(countReady(database, uids) == 3);
   CHECK(database.stats().cpu_bytes > 0);
@@ -493,11 +479,11 @@ TEST_CASE("asset db: deferred meshes install one per pump", "[asset][asset_db][g
 }
 
 TEST_CASE("asset db: pump(0) is a full no-op for deferred meshes", "[asset][asset_db][gltf][mesh]") {
-  AssetDatabase database(YR_TEST_ASSET_ROOT);
+  AssetDatabase database(YR_TEST_FIXTURE_ROOT);
   GltfLoadOptions options;
   options.deferMeshes = true;
 
-  const GltfLoadResult loaded = database.loadGltfScene("res://models/ToyCar/ToyCar.gltf", options);
+  const GltfLoadResult loaded = database.loadGltfScene("res://multi_triangle.gltf", options);
   CAPTURE(loaded.error);
   REQUIRE(loaded.ok);
   REQUIRE(database.stats().pending_meshes == 3);
@@ -507,12 +493,12 @@ TEST_CASE("asset db: pump(0) is a full no-op for deferred meshes", "[asset][asse
 }
 
 TEST_CASE("asset db: duplicate deferred load dedupes mesh jobs", "[asset][asset_db][gltf][mesh]") {
-  AssetDatabase database(YR_TEST_ASSET_ROOT);
+  AssetDatabase database(YR_TEST_FIXTURE_ROOT);
   GltfLoadOptions options;
   options.deferMeshes = true;
 
-  const GltfLoadResult first = database.loadGltfScene("res://models/ToyCar/ToyCar.gltf", options);
-  const GltfLoadResult second = database.loadGltfScene("res://models/ToyCar/ToyCar.gltf", options);
+  const GltfLoadResult first = database.loadGltfScene("res://multi_triangle.gltf", options);
+  const GltfLoadResult second = database.loadGltfScene("res://multi_triangle.gltf", options);
   CAPTURE(first.error);
   CAPTURE(second.error);
   REQUIRE(first.ok);
@@ -535,12 +521,12 @@ TEST_CASE("asset db: duplicate deferred load dedupes mesh jobs", "[asset][asset_
 }
 
 TEST_CASE("asset db: collectGarbage cancels pending mesh jobs", "[asset][asset_db][gltf][mesh][gc]") {
-  AssetDatabase database(YR_TEST_ASSET_ROOT);
+  AssetDatabase database(YR_TEST_FIXTURE_ROOT);
   GltfLoadOptions options;
   options.deferMeshes = true;
 
   {
-    const GltfLoadResult loaded = database.loadGltfScene("res://models/ToyCar/ToyCar.gltf", options);
+    const GltfLoadResult loaded = database.loadGltfScene("res://multi_triangle.gltf", options);
     CAPTURE(loaded.error);
     REQUIRE(loaded.ok);
     CHECK(database.stats().pending_meshes == 3);
@@ -555,13 +541,13 @@ TEST_CASE("asset db: collectGarbage cancels pending mesh jobs", "[asset][asset_d
 }
 
 TEST_CASE("asset db: evict cancels one pending mesh job", "[asset][asset_db][gltf][mesh][gc]") {
-  AssetDatabase database(YR_TEST_ASSET_ROOT);
+  AssetDatabase database(YR_TEST_FIXTURE_ROOT);
   GltfLoadOptions options;
   options.deferMeshes = true;
 
   AssetUID firstUid;
   {
-    const GltfLoadResult loaded = database.loadGltfScene("res://models/ToyCar/ToyCar.gltf", options);
+    const GltfLoadResult loaded = database.loadGltfScene("res://multi_triangle.gltf", options);
     CAPTURE(loaded.error);
     REQUIRE(loaded.ok);
     std::vector<AssetUID> uids;
@@ -578,11 +564,11 @@ TEST_CASE("asset db: evict cancels one pending mesh job", "[asset][asset_db][glt
 }
 
 TEST_CASE("asset db: clear drops pending mesh jobs", "[asset][asset_db][gltf][mesh]") {
-  AssetDatabase database(YR_TEST_ASSET_ROOT);
+  AssetDatabase database(YR_TEST_FIXTURE_ROOT);
   GltfLoadOptions options;
   options.deferMeshes = true;
 
-  const GltfLoadResult loaded = database.loadGltfScene("res://models/ToyCar/ToyCar.gltf", options);
+  const GltfLoadResult loaded = database.loadGltfScene("res://multi_triangle.gltf", options);
   CAPTURE(loaded.error);
   REQUIRE(loaded.ok);
   CHECK(database.stats().pending_meshes == 3);
@@ -593,23 +579,4 @@ TEST_CASE("asset db: clear drops pending mesh jobs", "[asset][asset_db][gltf][me
 
   database.pump(1);
   CHECK(database.stats().pending_meshes == 0);
-}
-
-TEST_CASE("asset db: default options load synchronously", "[asset][asset_db][gltf]") {
-  AssetDatabase database(YR_TEST_ASSET_ROOT);
-
-  const GltfLoadResult loaded = database.loadGltfScene("res://models/ToyCar/ToyCar.gltf", GltfLoadOptions{});
-  CAPTURE(loaded.error);
-  REQUIRE(loaded.ok);
-  CHECK(database.stats().loads == 1);
-  CHECK(loaded.pendingMeshes.empty());
-
-  std::vector<AssetUID> uids;
-  for (const yr::asset::GltfNode& root : loaded.scene.roots) {
-    collectMeshUids(root, uids);
-  }
-  REQUIRE(uids.size() == 3);
-  for (const AssetUID uid : uids) {
-    CHECK(database.state(uid) == LoadState::kReady);
-  }
 }

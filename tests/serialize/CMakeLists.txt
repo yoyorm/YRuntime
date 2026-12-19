@@ -5,4 +5,4 @@ target_link_libraries(YrTests_serialize PRIVATE
     yr::serialize
     Catch2::Catch2WithMain)
 
-catch_discover_tests(YrTests_serialize)
+add_test(NAME YrTests_serialize COMMAND YrTests_serialize)

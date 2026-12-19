@@ -7,4 +7,4 @@ target_link_libraries(YrTests_math PRIVATE
     yr_test_support
     Catch2::Catch2WithMain)
 
-catch_discover_tests(YrTests_math)
+add_test(NAME YrTests_math COMMAND YrTests_math)

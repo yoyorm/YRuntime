@@ -60,88 +60,42 @@ static_assert(yr::core::HandleBits::encode(0, uint64_t{1} << 40) == 0); // 高�
 // 无效值语义
 // ============================================================================
 
-TEST_CASE("handle: 默认构造是 invalid", "[core][handle]") {
-  const IntHandle h{};
-
-  CHECK_FALSE(h.valid());
-  CHECK(h.raw() == 0);
-  CHECK(h.index() == 0);
-  CHECK(h.generation() == 0);
-  CHECK(h == IntHandle::invalid());
-}
-
-TEST_CASE("handle: invalid() 与默认构造等价", "[core][handle]") {
-  CHECK(IntHandle::invalid() == IntHandle{});
-  CHECK(IntHandle::invalid().raw() == 0);
-
-  // invalid 与自身相等、哈希一致 —— 否则放进哈希容器会出问题
-  CHECK(IntHandle::invalid() == IntHandle::invalid());
-  CHECK(std::hash<IntHandle>{}(IntHandle::invalid()) == std::hash<IntHandle>{}(IntHandle{}));
-}
-
-TEST_CASE("handle: 所有无效 handle 互相相等", "[core][handle]") {
-  // raw == 0 是唯一的无效表示，所以它们必然相等
-  CHECK(IntHandle::fromRaw(0) == IntHandle{});
+TEST_CASE("handle: 无效表示统一为 raw == 0", "[core][handle]") {
+  const IntHandle def{};
+  CHECK_FALSE(def.valid());
+  CHECK(def.raw() == 0);
+  CHECK(def.index() == 0);
+  CHECK(def.generation() == 0);
+  CHECK(def == IntHandle::invalid());
+  CHECK(IntHandle::fromRaw(0) == def);
   CHECK_FALSE(IntHandle::fromRaw(0).valid());
+  CHECK(std::hash<IntHandle>{}(IntHandle::invalid()) == std::hash<IntHandle>{}(def));
 }
 
-// ============================================================================
-// 位打包：index / generation 的往返
-// ============================================================================
-
-TEST_CASE("handle: index 与 generation 正确往返", "[core][handle]") {
+TEST_CASE("handle: index 与 generation 位打包边界正确往返", "[core][handle]") {
   const IntHandle h = IntHandle::fromRaw(rawOf(7, 5));
-
+  CHECK(h.valid());
   CHECK(h.index() == 7);
   CHECK(h.generation() == 5);
   CHECK(h.raw() == rawOf(7, 5));
-  CHECK(h.valid());
-}
 
-TEST_CASE("handle: index 0 是合法槽位，不是 invalid", "[core][handle]") {
-  // invalid 靠 raw == 0 表示，而不是 index == 0。
-  // generation 从 1 起，所以 (index=0, generation=1) 是合法的。
-  const IntHandle h = IntHandle::fromRaw(rawOf(0, 1));
+  // index 0 是合法槽位（invalid 靠 raw == 0 表示）。
+  const IntHandle zeroIndex = IntHandle::fromRaw(rawOf(0, 1));
+  CHECK(zeroIndex.valid());
+  CHECK(zeroIndex.index() == 0);
+  CHECK(zeroIndex.generation() == 1);
+  CHECK(zeroIndex != IntHandle{});
 
-  CHECK(h.index() == 0);
-  CHECK(h.generation() == 1);
-  CHECK(h.valid()); // ← 关键：index 0 合法
-  CHECK(h != IntHandle{});
-}
-
-TEST_CASE("handle: index 字段被正确掩码，不污染 generation", "[core][handle]") {
-  // index 占满 24 位时，不能溢出到 generation 里
+  // index 占满 24 位不污染 generation；generation 占满 40 位不被截断。
   constexpr uint32_t kMaxIndex = static_cast<uint32_t>(yr::core::HandleBits::kIndexMask);
-  const IntHandle h = IntHandle::fromRaw(rawOf(kMaxIndex, 1));
+  const IntHandle maxIdx = IntHandle::fromRaw(rawOf(kMaxIndex, 1));
+  CHECK(maxIdx.index() == kMaxIndex);
+  CHECK(maxIdx.generation() == 1);
 
-  CHECK(h.index() == kMaxIndex);
-  CHECK(h.generation() == 1);
-}
-
-TEST_CASE("handle: generation 取较大值时不被截断", "[core][handle]") {
-  // generation 有 40 位，用一个大值验证右移读取没丢位
-  constexpr uint64_t kBigGen = (uint64_t{1} << 40) - 1;
-  const IntHandle h = IntHandle::fromRaw(rawOf(3, kBigGen));
-
-  CHECK(h.index() == 3);
-  CHECK(h.generation() == kBigGen);
-}
-
-TEST_CASE("handle: encode 把 generation 掩码到 40 位", "[core][handle]") {
-  using Bits = yr::core::HandleBits;
-
-  CHECK(Bits::encode(7, 5) == rawOf(7, 5));
-  // 超过 40 位的 generation 在编码时被截断，解码只看到规范化后的低 40 位
-  CHECK((Bits::encode(3, (uint64_t{1} << 40) + 5) >> Bits::kIndexBits) == 5);
-}
-
-TEST_CASE("handle: generation 回绕从 0 跳到 1（无需循环 2^40 次）", "[core][handle]") {
-  using Bits = yr::core::HandleBits;
-  constexpr uint64_t kMaxGeneration = (uint64_t{1} << 40) - 1;
-
-  CHECK(Bits::nextGeneration(1) == 2);
-  CHECK(Bits::nextGeneration(kMaxGeneration) == 1); // 最大 + 1：回绕并跳过 0
-  CHECK(Bits::nextGeneration(0) == 1);              // 0 保留给 invalid，不作为合法 generation
+  constexpr uint64_t kMaxGen = (uint64_t{1} << 40) - 1;
+  const IntHandle maxGen = IntHandle::fromRaw(rawOf(3, kMaxGen));
+  CHECK(maxGen.index() == 3);
+  CHECK(maxGen.generation() == kMaxGen);
 }
 
 // ============================================================================

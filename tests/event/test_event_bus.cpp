@@ -96,278 +96,130 @@ namespace {
 
 } // namespace
 
-TEST_CASE("event bus: 默认构造的 Subscription 无效且 reset 安全", "[event][event_bus]") {
-  Subscription sub;
-  CHECK_FALSE(sub.valid());
-
-  sub.reset(); // 空句柄不应崩溃
-  CHECK_FALSE(sub.valid());
-}
-
-TEST_CASE("event bus: subscribe 后 publish 能收到事件", "[event][event_bus]") {
+TEST_CASE("event bus: 订阅分表、顺序派发与无订阅 publish", "[event][event_bus]") {
   EventBus bus;
-  int received = 0;
+  bus.publish(DamageEvent{1}); // 无订阅者时为 no-op
 
-  const Subscription sub =
-      bus.subscribe<DamageEvent>([&received](const DamageEvent& event) { received = event.amount; });
-  REQUIRE(sub.valid());
-
-  bus.publish(DamageEvent{42});
-  CHECK(received == 42);
-}
-
-TEST_CASE("event bus: 多个同类型订阅按注册顺序收到", "[event][event_bus]") {
-  EventBus bus;
-  std::vector<int> order;
-
-  const Subscription first = bus.subscribe<DamageEvent>([&order](const DamageEvent&) { order.push_back(1); });
-  const Subscription second = bus.subscribe<DamageEvent>([&order](const DamageEvent&) { order.push_back(2); });
-
-  bus.publish(DamageEvent{});
-
-  REQUIRE(order.size() == 2);
-  CHECK(order[0] == 1);
-  CHECK(order[1] == 2);
-}
-
-TEST_CASE("event bus: 不同类型的事件分表隔离", "[event][event_bus]") {
-  EventBus bus;
-  int damageCount = 0;
+  std::vector<int> damageOrder;
   int healCount = 0;
 
-  const Subscription damage = bus.subscribe<DamageEvent>([&damageCount](const DamageEvent&) { ++damageCount; });
+  const Subscription first =
+      bus.subscribe<DamageEvent>([&damageOrder](const DamageEvent& event) { damageOrder.push_back(event.amount); });
+  const Subscription second = bus.subscribe<DamageEvent>(
+      [&damageOrder](const DamageEvent& event) { damageOrder.push_back(event.amount + 100); });
   const Subscription heal = bus.subscribe<HealEvent>([&healCount](const HealEvent&) { ++healCount; });
+  REQUIRE(first.valid());
+  REQUIRE(second.valid());
+  REQUIRE(heal.valid());
 
-  bus.publish(DamageEvent{});
-  CHECK(damageCount == 1);
+  bus.publish(DamageEvent{5});
+  CHECK(damageOrder == std::vector<int>{5, 105});
   CHECK(healCount == 0);
 
   bus.publish(HealEvent{});
-  CHECK(damageCount == 1);
   CHECK(healCount == 1);
 }
 
-TEST_CASE("event bus: Subscription::reset 后不再收到事件", "[event][event_bus]") {
-  EventBus bus;
-  int count = 0;
+TEST_CASE("event bus: Subscription RAII、退订幂等与所有权转移", "[event][event_bus]") {
+  Subscription empty;
+  CHECK_FALSE(empty.valid());
+  empty.reset();
+  CHECK_FALSE(empty.valid());
 
-  Subscription sub = bus.subscribe<DamageEvent>([&count](const DamageEvent&) { ++count; });
-  bus.publish(DamageEvent{});
-  CHECK(count == 1);
-
-  sub.reset();
-  CHECK_FALSE(sub.valid());
-
-  bus.publish(DamageEvent{});
-  CHECK(count == 1);
-}
-
-TEST_CASE("event bus: Subscription 析构后不再收到事件（RAII）", "[event][event_bus]") {
-  EventBus bus;
-  int count = 0;
-
-  {
-    const Subscription sub = bus.subscribe<DamageEvent>([&count](const DamageEvent&) { ++count; });
-    bus.publish(DamageEvent{});
-    CHECK(count == 1);
-  } // sub 析构 → 自动退订
-
-  bus.publish(DamageEvent{});
-  CHECK(count == 1);
-}
-
-TEST_CASE("event bus: unsubscribe 标记 inactive 后不再调用，且可重复调用", "[event][event_bus]") {
-  EventBus bus;
-  int count = 0;
-
-  Subscription sub = bus.subscribe<DamageEvent>([&count](const DamageEvent&) { ++count; });
-  bus.publish(DamageEvent{});
-  CHECK(count == 1);
-
-  bus.unsubscribe(sub);
-  CHECK_FALSE(sub.valid());
-
-  bus.unsubscribe(sub); // 幂等：重复退订不应崩溃
-  bus.publish(DamageEvent{});
-  CHECK(count == 1);
-}
-
-TEST_CASE("event bus: 取消其中一个订阅不影响其他订阅", "[event][event_bus]") {
-  EventBus bus;
-  int firstCount = 0;
-  int secondCount = 0;
-
-  Subscription first = bus.subscribe<DamageEvent>([&firstCount](const DamageEvent&) { ++firstCount; });
-  const Subscription second = bus.subscribe<DamageEvent>([&secondCount](const DamageEvent&) { ++secondCount; });
-
-  bus.unsubscribe(first);
-  bus.publish(DamageEvent{});
-
-  CHECK(firstCount == 0);
-  CHECK(secondCount == 1);
-}
-
-TEST_CASE("event bus: move 构造转移订阅所有权", "[event][event_bus]") {
-  EventBus bus;
-  int count = 0;
-
-  Subscription original = bus.subscribe<DamageEvent>([&count](const DamageEvent&) { ++count; });
-  REQUIRE(original.valid());
-
-  Subscription moved = std::move(original);
-  CHECK_FALSE(original.valid());
-  CHECK(moved.valid());
-
-  bus.publish(DamageEvent{});
-  CHECK(count == 1);
-
-  moved.reset();
-  bus.publish(DamageEvent{});
-  CHECK(count == 1);
-}
-
-TEST_CASE("event bus: move 赋值释放原有绑定并接管新订阅", "[event][event_bus]") {
   EventBus bus;
   int damageCount = 0;
   int healCount = 0;
 
-  Subscription damage = bus.subscribe<DamageEvent>([&damageCount](const DamageEvent&) { ++damageCount; });
-  Subscription heal = bus.subscribe<HealEvent>([&healCount](const HealEvent&) { ++healCount; });
+  {
+    const Subscription scoped = bus.subscribe<DamageEvent>([&damageCount](const DamageEvent&) { ++damageCount; });
+    bus.publish(DamageEvent{});
+    CHECK(damageCount == 1);
+  } // 析构自动退订
+  bus.publish(DamageEvent{});
+  CHECK(damageCount == 1);
 
+  Subscription first = bus.subscribe<DamageEvent>([&damageCount](const DamageEvent&) { ++damageCount; });
+  Subscription second = bus.subscribe<HealEvent>([&healCount](const HealEvent&) { ++healCount; });
+  bus.unsubscribe(first);
+  CHECK_FALSE(first.valid());
+  bus.unsubscribe(first); // 幂等
   bus.publish(DamageEvent{});
   bus.publish(HealEvent{});
   CHECK(damageCount == 1);
   CHECK(healCount == 1);
 
-  heal = std::move(damage); // 覆盖 heal：原 Heal 订阅应被退订
-  CHECK_FALSE(damage.valid());
-  CHECK(heal.valid());
+  // move 构造与 move 赋值（覆盖原有 Heal 绑定）
+  Subscription movedSrc = bus.subscribe<DamageEvent>([&damageCount](const DamageEvent&) { ++damageCount; });
+  Subscription moved = std::move(movedSrc);
+  CHECK_FALSE(movedSrc.valid());
+  REQUIRE(moved.valid());
+  second = std::move(moved);
+  CHECK_FALSE(moved.valid());
+  REQUIRE(second.valid());
 
   bus.publish(DamageEvent{});
   bus.publish(HealEvent{});
   CHECK(damageCount == 2);
   CHECK(healCount == 1);
+
+  second.reset();
+  CHECK_FALSE(second.valid());
+  bus.publish(DamageEvent{});
+  CHECK(damageCount == 2);
 }
 
-TEST_CASE("event bus: 没有订阅者时 publish 为 no-op", "[event][event_bus]") {
-  // publish 非 const（深度计数/清理会修改 EventBus），因此这里用非 const 实例。
-  EventBus bus;
-  bus.publish(DamageEvent{1});
-  bus.publish(HealEvent{2});
-  CHECK(true);
-}
-
-TEST_CASE("event bus: 事件类型可以是 move-only（类型擦除只按 const& 读取）", "[event][event_bus]") {
+TEST_CASE("event bus: move-only 事件与 globalEventBus 单例", "[event][event_bus][global]") {
   EventBus bus;
   int observed = 0;
-
   const Subscription sub =
       bus.subscribe<MoveOnlyEvent>([&observed](const MoveOnlyEvent& event) { observed = *event.payload; });
-
   MoveOnlyEvent event{std::make_unique<int>(7)};
   bus.publish(event);
   CHECK(observed == 7);
-}
 
-TEST_CASE("event bus: globalEventBus 多次调用返回同一进程级实例", "[event][event_bus][global]") {
-  const EventBus& first = yr::evt::globalEventBus();
-  const EventBus& second = yr::evt::globalEventBus();
-  CHECK(&first == &second);
-}
-
-TEST_CASE("event bus: 可通过 globalEventBus 订阅/发布/RAII 退订", "[event][event_bus][global]") {
-  int received = 0;
-
+  CHECK(&yr::evt::globalEventBus() == &yr::evt::globalEventBus());
+  int globalReceived = 0;
   {
-    const Subscription sub = yr::evt::globalEventBus().subscribe<GlobalBusProbeEvent>(
-        [&received](const GlobalBusProbeEvent& event) { received = event.value; });
-    REQUIRE(sub.valid());
-
+    const Subscription globalSub = yr::evt::globalEventBus().subscribe<GlobalBusProbeEvent>(
+        [&globalReceived](const GlobalBusProbeEvent& e) { globalReceived = e.value; });
+    REQUIRE(globalSub.valid());
     yr::evt::globalEventBus().publish(GlobalBusProbeEvent{99});
-    CHECK(received == 99);
-  } // sub 析构 → 从全局总线自动退订
-
-  received = 0;
+    CHECK(globalReceived == 99);
+  }
+  globalReceived = 0;
   yr::evt::globalEventBus().publish(GlobalBusProbeEvent{7});
-  CHECK(received == 0);
+  CHECK(globalReceived == 0);
 }
 
-TEST_CASE("event bus: post 不立即发布，flush 才按入队顺序派发", "[event][event_bus][post_flush]") {
+TEST_CASE("event bus: post/flush 保序、双缓冲隔离与空队列安全", "[event][event_bus][post_flush]") {
   EventBus bus;
-  std::vector<int> received;
-  const Subscription sub =
-      bus.subscribe<DamageEvent>([&received](const DamageEvent& event) { received.push_back(event.amount); });
-
-  bus.post(DamageEvent{11}); // 右值：走 move 路径
-  DamageEvent second{22};
-  bus.post(second); // 左值：走 copy 路径
-
-  CHECK(received.empty()); // post 不立即发布
-  CHECK(bus.pending() == 2);
-
   bus.flush();
-
-  REQUIRE(received.size() == 2);
-  CHECK(received[0] == 11);
-  CHECK(received[1] == 22);
+  bus.flush();
   CHECK(bus.pending() == 0);
-}
 
-TEST_CASE("event bus: flush 按跨事件类型的 post 顺序派发", "[event][event_bus][post_flush]") {
-  EventBus bus;
   std::vector<int> order;
-  const Subscription damage =
-      bus.subscribe<DamageEvent>([&order](const DamageEvent& event) { order.push_back(event.amount); });
+  const Subscription damage = bus.subscribe<DamageEvent>([&bus, &order](const DamageEvent& event) {
+    order.push_back(event.amount);
+    if (event.amount == 1) {
+      bus.post(DamageEvent{99}); // flush 期间 post 的事件留到下一轮
+    }
+  });
   const Subscription heal =
       bus.subscribe<HealEvent>([&order](const HealEvent& event) { order.push_back(100 + event.amount); });
 
   bus.post(DamageEvent{1});
-  bus.post(HealEvent{2});
+  HealEvent second{2};
+  bus.post(second);
   bus.post(DamageEvent{3});
-  bus.post(HealEvent{4});
   CHECK(order.empty());
+  CHECK(bus.pending() == 3);
 
   bus.flush();
-
-  REQUIRE(order.size() == 4);
-  CHECK(order[0] == 1);
-  CHECK(order[1] == 102);
-  CHECK(order[2] == 3);
-  CHECK(order[3] == 104);
-}
-
-TEST_CASE("event bus: flush 期间 post 的事件留到下一次 flush", "[event][event_bus][post_flush]") {
-  EventBus bus;
-  std::vector<int> received;
-  const Subscription sub = bus.subscribe<DamageEvent>([&bus, &received](const DamageEvent& event) {
-    received.push_back(event.amount);
-    if (event.amount == 1) {
-      bus.post(DamageEvent{2}); // 必须进入另一缓冲，不在本轮派发
-    }
-  });
-
-  bus.post(DamageEvent{1});
-  bus.flush();
-
-  REQUIRE(received.size() == 1);
-  CHECK(received[0] == 1);
-
-  // 本次 flush 中 post 的事件等待下一次 flush。
+  CHECK(order == std::vector<int>{1, 102, 3});
   CHECK(bus.pending() == 1);
 
   bus.flush();
-
-  REQUIRE(received.size() == 2);
-  CHECK(received[1] == 2);
-  CHECK(bus.pending() == 0);
-}
-
-TEST_CASE("event bus: 空队列 flush 安全", "[event][event_bus][post_flush]") {
-  EventBus bus;
-
-  bus.flush();
-  bus.flush();
-
+  CHECK(order == std::vector<int>{1, 102, 3, 99});
   CHECK(bus.pending() == 0);
 }
 

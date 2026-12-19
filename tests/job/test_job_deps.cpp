@@ -20,17 +20,21 @@ namespace {
 TEST_CASE("job_deps: dependent task runs only after prerequisite completes", "[job][job_deps]") {
   JobSystem jobs(2);
 
+  std::atomic<bool> gate{false};
   std::atomic<bool> a_done{false};
   std::atomic<bool> b_saw_a_done{false};
 
   const TaskHandle a = jobs.submit([&] {
-    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    while (!gate.load(std::memory_order_acquire)) {
+      std::this_thread::yield();
+    }
     a_done.store(true, std::memory_order_release);
   });
 
   const TaskHandle b =
       jobs.submit([&] { b_saw_a_done.store(a_done.load(std::memory_order_acquire), std::memory_order_release); }, {a});
 
+  gate.store(true, std::memory_order_release);
   b.wait();
   jobs.waitAll();
 
@@ -43,29 +47,24 @@ TEST_CASE("job_deps: dependent task runs only after prerequisite completes", "[j
 TEST_CASE("job_deps: diamond dependency graph executes in topological order", "[job][job_deps]") {
   JobSystem jobs(3);
 
+  std::atomic<bool> gate{false};
   std::atomic<int> value_a{0};
   std::atomic<int> value_b{0};
   std::atomic<int> value_c{0};
   std::atomic<int> value_d{0};
 
   const TaskHandle a = jobs.submit([&] {
-    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    while (!gate.load(std::memory_order_acquire)) {
+      std::this_thread::yield();
+    }
     value_a.store(7, std::memory_order_release);
   });
 
-  const TaskHandle b = jobs.submit(
-      [&] {
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
-        value_b.store(value_a.load(std::memory_order_acquire) * 2, std::memory_order_release);
-      },
-      {a});
+  const TaskHandle b =
+      jobs.submit([&] { value_b.store(value_a.load(std::memory_order_acquire) * 2, std::memory_order_release); }, {a});
 
-  const TaskHandle c = jobs.submit(
-      [&] {
-        std::this_thread::sleep_for(std::chrono::milliseconds(15));
-        value_c.store(value_a.load(std::memory_order_acquire) + 3, std::memory_order_release);
-      },
-      {a});
+  const TaskHandle c =
+      jobs.submit([&] { value_c.store(value_a.load(std::memory_order_acquire) + 3, std::memory_order_release); }, {a});
 
   const std::vector<TaskHandle> bc{b, c};
   const TaskHandle d = jobs.submit(
@@ -75,6 +74,7 @@ TEST_CASE("job_deps: diamond dependency graph executes in topological order", "[
       },
       std::span<const TaskHandle>{bc});
 
+  gate.store(true, std::memory_order_release);
   d.wait();
   jobs.waitAll();
 
@@ -110,11 +110,14 @@ TEST_CASE("job_deps: empty, default, and already-completed handles do not block 
 TEST_CASE("job_deps: duplicate handle in deps runs successor exactly once", "[job][job_deps]") {
   JobSystem jobs(2);
 
+  std::atomic<bool> gate{false};
   std::atomic<bool> a_done{false};
   std::atomic<int> b_runs{0};
 
   const TaskHandle a = jobs.submit([&] {
-    std::this_thread::sleep_for(std::chrono::milliseconds(15));
+    while (!gate.load(std::memory_order_acquire)) {
+      std::this_thread::yield();
+    }
     a_done.store(true, std::memory_order_release);
   });
 
@@ -126,6 +129,7 @@ TEST_CASE("job_deps: duplicate handle in deps runs successor exactly once", "[jo
       },
       {a, a});
 
+  gate.store(true, std::memory_order_release);
   b.wait();
   jobs.waitAll();
 
@@ -137,16 +141,18 @@ TEST_CASE("job_deps: duplicate handle in deps runs successor exactly once", "[jo
 TEST_CASE("job_deps: waitAll waits for entire dependency chain", "[job][job_deps]") {
   JobSystem jobs(2);
 
+  std::atomic<bool> gate{false};
   std::atomic<int> stage{0};
 
   const TaskHandle a = jobs.submit([&] {
-    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    while (!gate.load(std::memory_order_acquire)) {
+      std::this_thread::yield();
+    }
     stage.store(1, std::memory_order_release);
   });
 
   const TaskHandle b = jobs.submit(
       [&] {
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
         if (stage.load(std::memory_order_acquire) == 1) {
           stage.store(2, std::memory_order_release);
         }
@@ -155,7 +161,6 @@ TEST_CASE("job_deps: waitAll waits for entire dependency chain", "[job][job_deps
 
   const TaskHandle c = jobs.submit(
       [&] {
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
         if (stage.load(std::memory_order_acquire) == 2) {
           stage.store(3, std::memory_order_release);
         }
@@ -170,6 +175,7 @@ TEST_CASE("job_deps: waitAll waits for entire dependency chain", "[job][job_deps
       },
       {c});
 
+  gate.store(true, std::memory_order_release);
   jobs.waitAll();
 
   CHECK(d.ready());

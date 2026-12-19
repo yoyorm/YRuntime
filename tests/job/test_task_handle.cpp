@@ -26,17 +26,31 @@ TEST_CASE("task_handle: submit returns a handle that becomes ready", "[job][task
 
 TEST_CASE("task_handle: wait blocks until the task completes", "[job][task_handle]") {
   JobSystem jobs(1);
+  std::atomic<bool> started{false};
+  std::atomic<bool> allow_finish{false};
   std::atomic<bool> ran{false};
 
   const TaskHandle handle = jobs.submit([&] {
-    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    started.store(true, std::memory_order_release);
+    while (!allow_finish.load(std::memory_order_acquire)) {
+      std::this_thread::yield();
+    }
     ran.store(true, std::memory_order_release);
   });
 
+  while (!started.load(std::memory_order_acquire)) {
+    std::this_thread::yield();
+  }
   CHECK_FALSE(handle.ready());
   CHECK_FALSE(ran.load(std::memory_order_acquire));
 
+  std::thread releaser([&] {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    allow_finish.store(true, std::memory_order_release);
+  });
+
   handle.wait();
+  releaser.join();
 
   CHECK(ran.load(std::memory_order_acquire));
   CHECK(handle.ready());
@@ -46,10 +60,7 @@ TEST_CASE("task_handle: copies share the same completion state", "[job][task_han
   JobSystem jobs(1);
   std::atomic<bool> ran{false};
 
-  const TaskHandle handle = jobs.submit([&] {
-    std::this_thread::sleep_for(std::chrono::milliseconds(20));
-    ran.store(true, std::memory_order_release);
-  });
+  const TaskHandle handle = jobs.submit([&] { ran.store(true, std::memory_order_release); });
   const TaskHandle copy = handle;
 
   handle.wait();

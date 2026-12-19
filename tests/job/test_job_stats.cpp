@@ -1,7 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <atomic>
-#include <chrono>
 #include <thread>
 #include <vector>
 
@@ -67,15 +66,9 @@ TEST_CASE("job_stats: helper completions are counted when the main thread waits"
     std::this_thread::yield();
   }
 
-  (void)jobs.submit([&] { std::this_thread::sleep_for(std::chrono::milliseconds(5)); });
-
-  std::thread watchdog([&] {
-    std::this_thread::sleep_for(std::chrono::milliseconds(200));
-    release.store(true, std::memory_order_release);
-  });
+  (void)jobs.submit([&] { release.store(true, std::memory_order_release); });
 
   jobs.waitAll();
-  watchdog.join();
 
   const yr::job::JobStats stats = jobs.stats();
 
@@ -111,14 +104,7 @@ TEST_CASE("job_stats: peak ready depth reflects queued backlog", "[job][job_stat
   CHECK(backlog.readyDepth >= 5);
 
   release.store(true, std::memory_order_release);
-
-  std::thread watchdog([&] {
-    std::this_thread::sleep_for(std::chrono::milliseconds(500));
-    release.store(true, std::memory_order_release);
-  });
-
   jobs.waitAll();
-  watchdog.join();
 
   const yr::job::JobStats drained = jobs.stats();
   CHECK(drained.submitted == 6);

@@ -92,7 +92,7 @@ TEST_CASE("mt_queue: wait_pop blocks until an item is pushed", "[job][mt_queue]"
   });
 
   waitUntil(entered);
-  std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  std::this_thread::sleep_for(std::chrono::milliseconds(2));
   CHECK_FALSE(returned.load(std::memory_order_acquire));
 
   queue.push(42);
@@ -118,7 +118,7 @@ TEST_CASE("mt_queue: close wakes a waiting consumer", "[job][mt_queue]") {
   });
 
   waitUntil(entered);
-  std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  std::this_thread::sleep_for(std::chrono::milliseconds(2));
   CHECK_FALSE(returned.load(std::memory_order_acquire));
 
   queue.close();
@@ -156,7 +156,7 @@ TEST_CASE("mt_queue: close wakes every waiting consumer", "[job][mt_queue]") {
   }
 
   waitUntilAtLeast(waiting, kWaiters);
-  std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  std::this_thread::sleep_for(std::chrono::milliseconds(2));
   CHECK(returned.load(std::memory_order_acquire) == 0);
 
   queue.close();

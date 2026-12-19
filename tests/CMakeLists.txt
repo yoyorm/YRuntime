@@ -17,11 +17,7 @@ if(NOT Catch2_FOUND)
         GIT_SHALLOW TRUE
         SYSTEM)
     FetchContent_MakeAvailable(Catch2)
-    # FetchContent 方式下 Catch.cmake 不在默认搜索路径里，显式补上
-    list(APPEND CMAKE_MODULE_PATH "${catch2_SOURCE_DIR}/extras")
 endif()
-
-include(Catch)          # 提供 catch_discover_tests()，两种方式都需要
 
 add_library(yr_test_support INTERFACE)
 target_include_directories(yr_test_support INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/support)

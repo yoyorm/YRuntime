@@ -76,15 +76,6 @@ add_subdirectory(engine/engine)
 add_subdirectory(apps)
 
 if(YR_BUILD_TESTS)
-    # TSan 与 ASLR 冲突：部分内核/容器下测试二进制直接启动会报
-    # "unexpected memory mapping"。POST_BUILD 的用例发现（catch_discover_tests）
-    # 会在构建期执行测试二进制，因而整次构建失败；改为 PRE_TEST 后，
-    # 发现发生在 ctest 启动时，配合 tools/ctest_tsan.sh 的 setarch -R 即可。
-    if(YR_ENABLE_THREAD_SANITIZER)
-        set(CMAKE_CATCH_DISCOVER_TESTS_DISCOVERY_MODE "PRE_TEST")
-        message(STATUS "YRuntime: TSan 下改用 PRE_TEST 用例发现（ctest 需经 tools/ctest_tsan.sh 运行）")
-    endif()
-
     enable_testing()          # 必须在 add_subdirectory(tests) 之前
     add_subdirectory(tests)
 endif()

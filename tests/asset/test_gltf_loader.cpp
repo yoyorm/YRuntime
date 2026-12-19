@@ -262,20 +262,54 @@ TEST_CASE("gltf loader: ToyCar geometry, materials, textures and warnings", "[as
   CHECK(material0->emissiveTexture->state() == LoadState::kReady);
   CHECK(material1->baseColorTexture->state() == LoadState::kReady);
   CHECK(material1->normalTexture->state() == LoadState::kReady);
+
+  // 合并默认同步构建、normalScale 与四类贴图色彩空间校验到唯一一次 ToyCar 冒烟加载中。
+  CHECK(result.pendingMeshes.empty());
+  bool sawBaseColor = false;
+  bool sawNormal = false;
+  bool sawMetallicRoughness = false;
+  bool sawEmissive = false;
+  for (const GltfPrimitive* primitive : collectPrimitives(result)) {
+    REQUIRE(primitive->mesh.valid());
+    CHECK(primitive->mesh->state() == LoadState::kReady);
+    CHECK(primitive->mesh->hasBounds);
+    REQUIRE(primitive->material.valid());
+    const Material& material = *primitive->material;
+    CHECK(material.normalScale == Catch::Approx(1.0F));
+    if (material.baseColorTexture.valid()) {
+      sawBaseColor = true;
+      CHECK(material.baseColorTexture->colorSpace == TextureColorSpace::kSrgb);
+    }
+    if (material.normalTexture.valid()) {
+      sawNormal = true;
+      CHECK(material.normalTexture->colorSpace == TextureColorSpace::kLinear);
+    }
+    if (material.metallicRoughnessTexture.valid()) {
+      sawMetallicRoughness = true;
+      CHECK(material.metallicRoughnessTexture->colorSpace == TextureColorSpace::kLinear);
+    }
+    if (material.emissiveTexture.valid()) {
+      sawEmissive = true;
+      CHECK(material.emissiveTexture->colorSpace == TextureColorSpace::kSrgb);
+    }
+  }
+  CHECK(sawBaseColor);
+  CHECK(sawNormal);
+  CHECK(sawMetallicRoughness);
+  CHECK(sawEmissive);
 }
 
-TEST_CASE("gltf loader: deferTextures registers kLoading placeholders and pending requests",
-          "[asset][gltf][toycar][defer]") {
+TEST_CASE("gltf loader: deferTextures registers kLoading placeholders and pending requests", "[asset][gltf][defer]") {
   const yr::asset::GltfLoadOptions options{.deferTextures = true};
   const GltfLoadResult result =
-      yr::asset::loadGltfScene("res://models/ToyCar/ToyCar.gltf", YR_TEST_ASSET_ROOT, nullptr, &options);
+      yr::asset::loadGltfScene("res://textured_triangle.gltf", YR_TEST_FIXTURE_ROOT, nullptr, &options);
   CAPTURE(result.error);
   REQUIRE(result.ok);
 
   REQUIRE_FALSE(result.pendingTextures.empty());
   for (const auto& request : result.pendingTextures) {
     CHECK(request.uid.valid());
-    CHECK(request.resPath.starts_with("res://models/ToyCar/"));
+    CHECK(request.resPath.starts_with("res://"));
   }
 
   REQUIRE_FALSE(result.scene.roots.empty());
@@ -293,7 +327,7 @@ TEST_CASE("gltf loader: deferTextures registers kLoading placeholders and pendin
   CHECK(baseColorTexture->width == 0);
   CHECK(baseColorTexture->height == 0);
   CHECK(baseColorTexture->rgba8.empty());
-  CHECK(baseColorTexture->sourcePath().starts_with("res://models/ToyCar/"));
+  CHECK(baseColorTexture->sourcePath().starts_with("res://"));
 
   const auto pending = std::find_if(
       result.pendingTextures.begin(), result.pendingTextures.end(),
@@ -302,14 +336,14 @@ TEST_CASE("gltf loader: deferTextures registers kLoading placeholders and pendin
   CHECK(pending->resPath == baseColorTexture->sourcePath());
 }
 
-TEST_CASE("gltf loader: ToyCar resource UIDs are deterministic", "[asset][gltf][toycar]") {
-  const GltfLoadResult first = yr::asset::loadGltfScene("res://models/ToyCar/ToyCar.gltf", YR_TEST_ASSET_ROOT);
+TEST_CASE("gltf loader: resource UIDs are deterministic", "[asset][gltf]") {
+  const GltfLoadResult first = yr::asset::loadGltfScene("res://textured_triangle.gltf", YR_TEST_FIXTURE_ROOT);
   REQUIRE(first.ok);
   const auto& firstPrimitive = first.scene.roots[0].primitives[0];
   const auto firstMeshUid = firstPrimitive.mesh->uid();
   const auto firstTextureUid = firstPrimitive.material->baseColorTexture->uid();
 
-  const GltfLoadResult second = yr::asset::loadGltfScene("res://models/ToyCar/ToyCar.gltf", YR_TEST_ASSET_ROOT);
+  const GltfLoadResult second = yr::asset::loadGltfScene("res://textured_triangle.gltf", YR_TEST_FIXTURE_ROOT);
   REQUIRE(second.ok);
   const auto& secondPrimitive = second.scene.roots[0].primitives[0];
   CHECK(secondPrimitive.mesh->uid() == firstMeshUid);
@@ -354,10 +388,10 @@ TEST_CASE("gltf loader: resource hooks reuse cached objects", "[asset][gltf][hoo
   CHECK(second.scene.roots[0].primitives[0].material.get() == firstMaterial);
 }
 
-TEST_CASE("gltf loader: deferMeshes creates kLoading placeholders and pending jobs", "[asset][gltf][toycar][defer]") {
+TEST_CASE("gltf loader: deferMeshes creates kLoading placeholders and pending jobs", "[asset][gltf][defer]") {
   const GltfLoadOptions options{.deferMeshes = true};
   const GltfLoadResult result =
-      yr::asset::loadGltfScene("res://models/ToyCar/ToyCar.gltf", YR_TEST_ASSET_ROOT, nullptr, &options);
+      yr::asset::loadGltfScene("res://multi_triangle.gltf", YR_TEST_FIXTURE_ROOT, nullptr, &options);
   CAPTURE(result.error);
   REQUIRE(result.ok);
 
@@ -379,8 +413,8 @@ TEST_CASE("gltf loader: deferMeshes creates kLoading placeholders and pending jo
   }
 }
 
-TEST_CASE("gltf loader: deferred mesh payload matches synchronous build", "[asset][gltf][toycar][defer]") {
-  const GltfLoadResult sync = yr::asset::loadGltfScene("res://models/ToyCar/ToyCar.gltf", YR_TEST_ASSET_ROOT);
+TEST_CASE("gltf loader: deferred mesh payload matches synchronous build", "[asset][gltf][defer]") {
+  const GltfLoadResult sync = yr::asset::loadGltfScene("res://multi_triangle.gltf", YR_TEST_FIXTURE_ROOT);
   CAPTURE(sync.error);
   REQUIRE(sync.ok);
 
@@ -393,7 +427,7 @@ TEST_CASE("gltf loader: deferred mesh payload matches synchronous build", "[asse
 
   const GltfLoadOptions options{.deferMeshes = true};
   const GltfLoadResult deferred =
-      yr::asset::loadGltfScene("res://models/ToyCar/ToyCar.gltf", YR_TEST_ASSET_ROOT, nullptr, &options);
+      yr::asset::loadGltfScene("res://multi_triangle.gltf", YR_TEST_FIXTURE_ROOT, nullptr, &options);
   CAPTURE(deferred.error);
   REQUIRE(deferred.ok);
   REQUIRE(deferred.pendingMeshes.size() == 3);
@@ -418,14 +452,14 @@ TEST_CASE("gltf loader: deferred mesh payload matches synchronous build", "[asse
   }
 }
 
-TEST_CASE("gltf loader: deferred job keeps source alive after result destruction", "[asset][gltf][toycar][defer]") {
+TEST_CASE("gltf loader: deferred job keeps source alive after result destruction", "[asset][gltf][defer]") {
   const GltfLoadOptions options{.deferMeshes = true};
   std::shared_ptr<const yr::asset::GltfSourceData> kept;
   std::uint32_t meshIndex = 0;
   std::uint32_t primitiveIndex = 0;
   {
     const GltfLoadResult deferred =
-        yr::asset::loadGltfScene("res://models/ToyCar/ToyCar.gltf", YR_TEST_ASSET_ROOT, nullptr, &options);
+        yr::asset::loadGltfScene("res://multi_triangle.gltf", YR_TEST_FIXTURE_ROOT, nullptr, &options);
     REQUIRE(deferred.ok);
     REQUIRE_FALSE(deferred.pendingMeshes.empty());
     kept = deferred.pendingMeshes.front().source;
@@ -445,16 +479,16 @@ TEST_CASE("gltf loader: deferred job keeps source alive after result destruction
   CHECK(!built.vertices.empty());
 }
 
-TEST_CASE("gltf loader: skipTextures leaves materials ready without textures", "[asset][gltf][toycar]") {
+TEST_CASE("gltf loader: skipTextures leaves materials ready without textures", "[asset][gltf]") {
   const GltfLoadOptions options{.skipTextures = true};
   const GltfLoadResult result =
-      yr::asset::loadGltfScene("res://models/ToyCar/ToyCar.gltf", YR_TEST_ASSET_ROOT, nullptr, &options);
+      yr::asset::loadGltfScene("res://textured_triangle.gltf", YR_TEST_FIXTURE_ROOT, nullptr, &options);
   CAPTURE(result.error);
   REQUIRE(result.ok);
   CHECK(result.pendingTextures.empty());
 
   const std::vector<const GltfPrimitive*> primitives = collectPrimitives(result);
-  REQUIRE(primitives.size() == 3);
+  REQUIRE(primitives.size() == 1);
   for (const GltfPrimitive* primitive : primitives) {
     REQUIRE(primitive->material.valid());
     const Material& material = *primitive->material;
@@ -466,72 +500,19 @@ TEST_CASE("gltf loader: skipTextures leaves materials ready without textures", "
   }
 }
 
-TEST_CASE("gltf loader: default options build meshes synchronously", "[asset][gltf][toycar]") {
-  const GltfLoadResult result = yr::asset::loadGltfScene("res://models/ToyCar/ToyCar.gltf", YR_TEST_ASSET_ROOT);
-  CAPTURE(result.error);
-  REQUIRE(result.ok);
-  CHECK(result.pendingMeshes.empty());
-
-  const std::vector<const GltfPrimitive*> primitives = collectPrimitives(result);
-  REQUIRE(primitives.size() == 3);
-  for (const GltfPrimitive* primitive : primitives) {
-    REQUIRE(primitive->mesh.valid());
-    CHECK(primitive->mesh->state() == LoadState::kReady);
-    CHECK_FALSE(primitive->mesh->vertices.empty());
-    CHECK(primitive->mesh->hasBounds);
-  }
-}
-
-TEST_CASE("gltf loader: ToyCar texture color spaces and normalScale", "[asset][gltf][toycar]") {
-  const GltfLoadResult result = yr::asset::loadGltfScene("res://models/ToyCar/ToyCar.gltf", YR_TEST_ASSET_ROOT);
-  CAPTURE(result.error);
-  REQUIRE(result.ok);
-
-  bool sawBaseColor = false;
-  bool sawNormal = false;
-  bool sawMetallicRoughness = false;
-  bool sawEmissive = false;
-  for (const GltfPrimitive* primitive : collectPrimitives(result)) {
-    REQUIRE(primitive->material.valid());
-    const Material& material = *primitive->material;
-    CHECK(material.normalScale == Catch::Approx(1.0F));
-
-    if (material.baseColorTexture.valid()) {
-      sawBaseColor = true;
-      CHECK(material.baseColorTexture->colorSpace == TextureColorSpace::kSrgb);
-    }
-    if (material.normalTexture.valid()) {
-      sawNormal = true;
-      CHECK(material.normalTexture->colorSpace == TextureColorSpace::kLinear);
-    }
-    if (material.metallicRoughnessTexture.valid()) {
-      sawMetallicRoughness = true;
-      CHECK(material.metallicRoughnessTexture->colorSpace == TextureColorSpace::kLinear);
-    }
-    if (material.emissiveTexture.valid()) {
-      sawEmissive = true;
-      CHECK(material.emissiveTexture->colorSpace == TextureColorSpace::kSrgb);
-    }
-  }
-  CHECK(sawBaseColor);
-  CHECK(sawNormal);
-  CHECK(sawMetallicRoughness);
-  CHECK(sawEmissive);
-}
-
-TEST_CASE("gltf loader: maxTextureDimension downsamples all textures", "[asset][gltf][toycar]") {
-  const GltfLoadOptions options{.maxTextureDimension = 1};
+TEST_CASE("gltf loader: maxTextureDimension downsamples all textures", "[asset][gltf]") {
+  const GltfLoadOptions options{.maxTextureDimension = 2};
   const GltfLoadResult result =
-      yr::asset::loadGltfScene("res://models/ToyCar/ToyCar.gltf", YR_TEST_ASSET_ROOT, nullptr, &options);
+      yr::asset::loadGltfScene("res://textured_triangle.gltf", YR_TEST_FIXTURE_ROOT, nullptr, &options);
   CAPTURE(result.error);
   REQUIRE(result.ok);
 
   const std::vector<const Texture*> textures = collectTextures(result);
-  REQUIRE_FALSE(textures.empty());
+  REQUIRE(textures.size() == 2);
   for (const Texture* texture : textures) {
-    CHECK(texture->width == 1);
-    CHECK(texture->height == 1);
-    CHECK(texture->rgba8.size() == 4);
+    CHECK(texture->width == 2);
+    CHECK(texture->height == 2);
+    CHECK(texture->rgba8.size() == 16);
   }
 
   for (const GltfPrimitive* primitive : collectPrimitives(result)) {
@@ -546,35 +527,18 @@ TEST_CASE("gltf loader: maxTextureDimension downsamples all textures", "[asset][
   }
 }
 
-TEST_CASE("gltf loader: maxTextureDimension 0 keeps original texture size", "[asset][gltf][toycar]") {
-  const GltfLoadResult baseline = yr::asset::loadGltfScene("res://models/ToyCar/ToyCar.gltf", YR_TEST_ASSET_ROOT);
-  CAPTURE(baseline.error);
-  REQUIRE(baseline.ok);
-
-  std::unordered_map<AssetUID, const Texture*> baselineTextures;
-  for (const Texture* texture : collectTextures(baseline)) {
-    baselineTextures.emplace(texture->uid(), texture);
-  }
-  REQUIRE_FALSE(baselineTextures.empty());
-
+TEST_CASE("gltf loader: maxTextureDimension 0 keeps original texture size", "[asset][gltf]") {
   const GltfLoadOptions options{.maxTextureDimension = 0};
   const GltfLoadResult unlimited =
-      yr::asset::loadGltfScene("res://models/ToyCar/ToyCar.gltf", YR_TEST_ASSET_ROOT, nullptr, &options);
+      yr::asset::loadGltfScene("res://textured_triangle.gltf", YR_TEST_FIXTURE_ROOT, nullptr, &options);
   CAPTURE(unlimited.error);
   REQUIRE(unlimited.ok);
 
-  bool sawFullSize = false;
   const std::vector<const Texture*> textures = collectTextures(unlimited);
-  REQUIRE_FALSE(textures.empty());
+  REQUIRE(textures.size() == 2);
   for (const Texture* texture : textures) {
-    const auto expected = baselineTextures.find(texture->uid());
-    REQUIRE(expected != baselineTextures.end());
-    CHECK(texture->width == expected->second->width);
-    CHECK(texture->height == expected->second->height);
-    CHECK(texture->rgba8.size() == static_cast<std::size_t>(texture->width) * texture->height * 4);
-    if (texture->width == 1024) {
-      sawFullSize = true;
-    }
+    CHECK(texture->width == 4);
+    CHECK(texture->height == 4);
+    CHECK(texture->rgba8.size() == 64);
   }
-  CHECK(sawFullSize);
 }

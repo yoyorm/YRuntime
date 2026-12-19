@@ -19,4 +19,4 @@ target_link_libraries(YrTests_integration PRIVATE
 
 target_compile_definitions(YrTests_integration PRIVATE YR_INTEGRATION_FRAMES=${YR_INTEGRATION_FRAMES})
 
-catch_discover_tests(YrTests_integration)
+add_test(NAME YrTests_integration COMMAND YrTests_integration)

@@ -7,4 +7,4 @@ target_link_libraries(YrTests_render PRIVATE
     yr::render_null
     Catch2::Catch2WithMain)
 
-catch_discover_tests(YrTests_render)
+add_test(NAME YrTests_render COMMAND YrTests_render)

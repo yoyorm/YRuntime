@@ -116,11 +116,14 @@ TEST_CASE("parallel_for: returns without waiting for unrelated slow task", "[job
   JobSystem jobs(2);
 
   std::atomic<bool> slow_started{false};
+  std::atomic<bool> allow_slow_finish{false};
   std::atomic<bool> slow_done{false};
 
   const auto slow = jobs.submit([&] {
     slow_started.store(true, std::memory_order_release);
-    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    while (!allow_slow_finish.load(std::memory_order_acquire)) {
+      std::this_thread::yield();
+    }
     slow_done.store(true, std::memory_order_release);
   });
 
@@ -136,6 +139,7 @@ TEST_CASE("parallel_for: returns without waiting for unrelated slow task", "[job
   CHECK(processed.load(std::memory_order_relaxed) == 64);
   CHECK_FALSE(slow_done.load(std::memory_order_acquire));
 
+  allow_slow_finish.store(true, std::memory_order_release);
   slow.wait();
   CHECK(slow_done.load(std::memory_order_acquire));
 }

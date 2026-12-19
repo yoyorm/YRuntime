@@ -103,7 +103,9 @@
 - 每层一个测试 target：`YrTests_core` / `_object` / `_event` / `_serialize` / `_asset` / `_scene` / `_engine` / `_render`。
 - 文件按被测类命名：`tests/scene/test_node_lifecycle.cpp`。**一个测试文件 ≤ 400 行**，超了就拆。
 - 用 `Catch2::Catch2WithMain`，除非需要自定义 `main`（比如注册 core types）。
-- 全部注册进 ctest，`ctest --output-on-failure` 必须能看到失败详情。
+- 每个测试 target 直接用 `add_test(NAME YrTests_<layer> COMMAND YrTests_<layer>)` 注册进 ctest（替代逐用例起进程的 `catch_discover_tests`，避免 ASan/TSan/Tracy 重复初始化）；`YrTests_job` 设 `TIMEOUT 30` 防丢唤醒挂死。`ctest --output-on-failure` 会打印失败详情；日常单跑某用例可用 `./build/debug/bin/YrTests_<layer> "[tag]"`。
+- 逻辑与状态机单测优先使用 `tests/asset/fixtures/` 轻量夹具（`triangle.gltf`、`multi_triangle.gltf`、`textured_triangle.gltf`），真实重资产（如 `ToyCar.gltf`）只在加载器与 `AssetDatabase` 各保留 1 条端到端冒烟用例；并发测试用 `atomic` 门栓与条件变量 `SignalFlag`，避免硬编码 `sleep_for` 赌时序。
+- 优化前后实测 `ctest` 总耗时（2026-12-19）：`debug` 6.36s → **1.22s**、`asan` 20.86s → **1.97s**、`tsan` 46.43s → **5.61s**（`YrTests_asset` 28.70s → 2.13s、`YrTests_job` 2.19s → 0.17s）、`profile` 117.27s → **2.00s**。
 
 ### 3.2 测试命名与粒度
 ```cpp

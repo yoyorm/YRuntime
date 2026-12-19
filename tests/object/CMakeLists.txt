@@ -9,4 +9,4 @@ target_link_libraries(YrTests_object PRIVATE
     yr::object
     Catch2::Catch2WithMain)
 
-catch_discover_tests(YrTests_object)
+add_test(NAME YrTests_object COMMAND YrTests_object)

@@ -17,4 +17,4 @@ target_link_libraries(YrTests_scene PRIVATE
     yr_test_support
     Catch2::Catch2WithMain)
 
-catch_discover_tests(YrTests_scene)
+add_test(NAME YrTests_scene COMMAND YrTests_scene)

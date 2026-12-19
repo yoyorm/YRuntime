@@ -22,4 +22,4 @@ target_compile_definitions(YrTests_asset PRIVATE
     YR_TEST_ASSET_ROOT="${PROJECT_SOURCE_DIR}/assets"
     YR_TEST_FIXTURE_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 
-catch_discover_tests(YrTests_asset)
+add_test(NAME YrTests_asset COMMAND YrTests_asset)
