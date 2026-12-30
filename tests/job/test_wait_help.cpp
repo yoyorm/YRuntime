@@ -205,31 +205,56 @@ TEST_CASE("wait_help: waitAll does not return while a task is still running", "[
   constexpr int kRounds = 5;
   for (int round = 0; round < kRounds && !premature; ++round) {
     std::atomic<bool> blocker_started{false};
+    std::atomic<bool> release_blocker{false};
+    std::atomic<bool> waiter_entered{false};
+    std::atomic<bool> long_started{false};
+    std::atomic<bool> release_long{false};
     std::atomic<bool> long_finished{false};
     std::atomic<bool> saw_finished{false};
 
-    (void)jobs.submit([&] {
+    const TaskHandle blocker = jobs.submit([&] {
       blocker_started.store(true, std::memory_order_release);
-      std::this_thread::sleep_for(std::chrono::milliseconds(2));
+      while (!release_blocker.load(std::memory_order_acquire) && !rescued.load(std::memory_order_acquire)) {
+        std::this_thread::yield();
+      }
     });
 
-    while (!blocker_started.load(std::memory_order_acquire)) {
+    while (!blocker_started.load(std::memory_order_acquire) && !rescued.load(std::memory_order_acquire)) {
       std::this_thread::yield();
     }
 
     std::thread waiter([&] {
+      waiter_entered.store(true, std::memory_order_release);
       jobs.waitAll();
       saw_finished.store(long_finished.load(std::memory_order_acquire), std::memory_order_release);
     });
 
-    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    while (!waiter_entered.load(std::memory_order_acquire)) {
+      std::this_thread::yield();
+    }
 
+    // blocker 仍被门闩按住，确保提交 long_task 时 waiter 不可能提前结束 waitAll。
     (void)jobs.submit([&] {
-      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+      long_started.store(true, std::memory_order_release);
+      while (!release_long.load(std::memory_order_acquire) && !rescued.load(std::memory_order_acquire)) {
+        std::this_thread::yield();
+      }
       long_finished.store(true, std::memory_order_release);
     });
 
+    while (!long_started.load(std::memory_order_acquire) && !rescued.load(std::memory_order_acquire)) {
+      std::this_thread::yield();
+    }
+
+    // 先放行 blocker 并等待它结束，制造“有任务结束触发唤醒、但 long_task 仍在跑”的窗口。
+    release_blocker.store(true, std::memory_order_release);
+    blocker.wait();
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+
+    release_long.store(true, std::memory_order_release);
     waiter.join();
+    // 兜底排空：即使 waitAll 提前返回，也避免局部变量析构后任务继续写入导致 UAF。
+    jobs.waitAll();
     premature = !saw_finished.load(std::memory_order_acquire);
   }
 
