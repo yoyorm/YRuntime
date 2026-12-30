@@ -24,7 +24,7 @@
 | M9 | 资源系统 | 2~3 | `yr_asset` | 异步加载不卡帧 + AssetHandle→GPU 资源桥接 | ★★★★ |
 | M9.5 | 基础 PBR 内容 | 2~3 | `yr_render_vulkan`（扩展） | ToyCar PBR + 平行光/点光 + 单张阴影 | ★★★★★ |
 | M10 | 任务系统 | 3~4 | `yr_job` | 并行 vs 串行 benchmark + TSan 干净报告 | ★★★★ |
-| M11 | 流式运行时、资产管线与 v1.0 封版 | 寒假 2–3 周 + 新学期前 2 个月 | `yr_cook` + 可选 ImGui 诊断浮层 | 稳态 0 分配 + `yr_cook` BCn/Mip + VMA/Staging Ring（0 `waitIdle`）+ 诊断浮层 + Godot 4.x 对标报告（D36） | ★★★★★ |
+| M11 | 渲染系统底层收口 | 按切口推进 | Tracy 剖析底座 + 异步上传 | 消除 `vkQueueWaitIdle`（Fence + Staging Ring）+ 修复材质 GPU UAF + Tracy/RenderDoc 实证（D37） | ★★★★★ |
 
 **总计 ≈ 28~41 周**（约 7~10 个月）。假期按 3 倍速折算；M9.5 为 2026-10-23 新增（D21）。
 
@@ -398,7 +398,7 @@ M1 的核心学习目标已经完成大半。剩余 `ObjectID` 只做值类型�
 - `DrawItem` 中**禁止**出现 `Object*` / `Mesh*` / `Ref<Mesh>` / `Vk*`；`AssetHandle` 是强类型。M9.0c 已实现未就绪或缺失 mesh/material 跳过并统计，缺失纹理使用默认白纹理。
 - 能回答："如果换一个 OpenGL 后端，需要改 Runtime 的哪一行代码？"（答案必须是 0 行）
 
-**产出物**：快照重放 demo。**这个主题面试高频，值得写成博客**（见 `07-portfolio.md` §4）。
+**产出物**：快照重放 demo。**这个主题面试高频，值得整理讲解**。
 **学习点**：数据契约设计、POD 与 ABI、Server 模式、可重放性作为设计验证手段。
 **常见坑**：① 快照里偷偷放了 `Object*`（"就这一次"）→ 解耦崩塌，CI 必须挡住；② 矩阵行列主序/坐标系（Y-up vs Z-up）没写清 → 后面画面全错且极难查，**现在就把注释写死**；③ 资源上传请求的时序（Backend 还没加载完 mesh，DrawItem 已经引用它）→ M9.0c 通过首帧上传增量及缺失资源跳过处理；④ 把临时 triangle / default material ID 当成正式资源系统 → 正式 `AssetUID` 已接入，AssetDatabase 已在 M9.1 接入（同步缓存/GC）。
 **Godot 对照**：`servers/rendering/rendering_server.h`（Server 命令接口）、`servers/server_wrap_mt_common.h`（选读：Server 如何包装）、`core/templates/command_queue_mt.h`。
@@ -631,34 +631,23 @@ M1 的核心学习目标已经完成大半。剩余 `ObjectID` 只做值类型�
 
 ---
 
-## M11 · 大场景流式运行时、资产管线与 v1.0 封版（寒假 2–3 周 + 新学期前 2 个月）★★★ 封版作品节点
+## M11 · 渲染系统底层收口（ADR D37，轻量化聚焦）
 
-> **2026-12-04 战略重定位（ADR D36，取代 D27 与 D35）**：全库工程审查（[`runtime-audit-2026-12.md`](runtime-audit-2026-12.md)）暴露旧 AI 生成代码存在多处 UAF、性能黑盒与失效门禁，且 Pacman 玩法与引擎运行时/资产管线/客户端底层目标错配。M11 正式收敛为 **`YRuntime v1.0` 封版换血里程碑**（总投入预算 ~110–160 小时），核心热路径改为**亲手编写 + 红队测试/独立 Review 协作**。
+> **2026-12-30 收敛（ADR D37，取代 D36）**：放弃 110–160h 全库大重写（不做离线 `yr_cook`/BCn、ImGui 浮层、全库手写替换与 AI-Native 控制面），回归普通个人项目的务实节奏——已完成工程卫生清扫与 Tracy 观测底座，下一步集中打穿 **1 个真实存在的渲染系统底层硬瓶颈**（详见 [`render-audit.md`](render-audit.md)）。
 
-**Phase 1（寒假 2–3 周，约 45–60h）：架构瘦身 + P0 止血与观测 + P1-B 核心回填**
-- [x] **`P0-00` 彻底剥离冗余玩法**：移除 `engine/gameplay`、`tests/gameplay`、`assets/scenes/pacman.scn` 与 `SceneTree::inputState_` 后门；Sponza 漫游相机下沉为 `apps/render_demo` 轻量控制 ✅ `9bda184`
-- [ ] **`P0-01` 修实门禁与测试真实性**：修复 `tools/check_deps.py`（双引号 include、`yr/render/vk` 映射、`'` 数字分隔符、磁盘目录扫描、`tests/render/`）；解除 `test_ref_counted.cpp` `[.]` 隐藏；修复 `snapshot_io.cpp:361` `+ 8` 解码 bug；`yr_asset_thirdparty` 接入 sanitizer 与 Debug `-O2`；CI 接入 `tsan`
-- [ ] **`P0-02` 对象/事件基础层止血**：修 `Ref` 移动赋值 UAF、`RefCounted`/`ObjectDB` 主线程契约与 `YR_ASSERT_MAIN_THREAD()`、`Variant` 异常安全与 `std::move`、`Assert` `thread_local g_handling`、`EventBus` 取消泄漏与析构安全
-- [ ] **`P0-03`~`P0-05` 并发、流式与主循环止血**：修 `JobSystem::finishTask_` 析构竞态、`waitAll()` 双锁与异常死锁；修 `JobLoadBackend::execute` 续杯 `drainPending()`、取消/generation token 与 `pump(0, N)`；修 `SceneTree` 悬垂 `transformOwner_`/僵尸 `queueFree`/`emitSignal` 自毁，交换 `MainLoop` `applyStructure` 与 `postProcess` 顺序
-- [ ] **`P0-06` Vulkan 止血与平台窗口解耦**：补齐 `materials` 帧延迟释放队列（消 GPU UAF）、消除 255 材质硬上限；将 GLFW 窗口/输入从 `VulkanBackend` 剥离为独立薄平台层并修复 `GlfwInputSource` 析构顺序与硬编码 `1280/720`；修复着色器 `discard`-before-`dFdx` 与非均匀缩放法线
-- [ ] **`P0-07` 建立可信观测底座**：接入 Tracy（CPU + `TracyVkCtx` GPU）与离屏 Vulkan 模式；废除稀释版 `p95` 与假 `E10`，产出改造前 Sponza 真实基线（含 `perf stat` 缺页数与稳态单帧堆分配数）
-- [ ] **`P1-B` 零 AI 手写组件回填与零堆分配帧循环**：回填手写 `FrameArena`（稳态单帧主线程 **0 `malloc/free`**）、`SlotMap`（替换 Vulkan 3 张 `unordered_map` 并统一 `ObjectDB`）、`FixedPool` 与重写 `JobSystem`（定长内联任务 + 原子计数 DAG + 摆脱双全局锁与惊群）
+### 已完成（工程地基收口）
+- [x] **`P0-00` 剥离冗余玩法**：移除 `engine/gameplay`、`tests/gameplay`、`assets/scenes/pacman.scn` 与 `SceneTree::inputState_` 后门，Sponza 自由漫游下沉至 `apps/render_demo` ✅ `9bda184`
+- [x] **`P0-01` 修实门禁、第三方 Sanitizer 与 TSan CI**：修复 `tools/check_deps.py` 双引号/后端头漏检并补 9 项自测；拆分 `yr_base_flags` 让 `yr_asset_thirdparty` 在 Debug 启用 `-O2` 并接入 ASan/TSan；解除 `test_ref_counted.cpp` `[.]` 隐藏；修复 `snapshot_io.cpp:361` 解码偏移 bug 与 `JobLoadBackend` TSan 析构竞态；CI 接入 `tsan` ✅ `96ffa94`
+- [x] **`P0-07` 子步 1 · Tracy CPU/GPU 剖析底座**：新增 `cmake/YrTracy.cmake`、`profile`/`profile-vk` 预设、`yr/core/profile.h`、`vk_tracy.h` 及 49 处运行时/资产/Vulkan 埋点 ✅ `88feec6`
+- [x] **测试体系提速与稳健化**：`ctest` 改为模块级注册、精简冗余夹具与硬编码 `sleep_for`（全量 `debug` 1.1s / `asan` 2.0s / `tsan` 5.3s / `profile` 2.0s），消除 `test_wait_help` 竞态 ✅ `b7c7538` / `b4314f6`
 
-**Phase 2（新学期前 2 个月，约 70–100h）：P1-A 资产管线 + Vulkan 零停顿流式 + 诊断浮层 + 封版**
-- [ ] **`P1-A1` 离线增量资产工具 `yr_cook`**：glTF → 对齐二进制 `.yrmesh` + 预生成 mipmap 与 **BCn 块压缩纹理**（复用成熟轻量编码库，核心二进制布局与 Content Hash 增量缓存手写）
-- [ ] **`P1-A2` 池化异步流式加载**：Mesh 构建迁入 `JobSystem` worker；按文件大小 LPT 降序调度；用 `Scratch Pool` 消除 64 MiB `mmap` 缺页风暴与 +41% CPU 膨胀；消除上传链 5 次冗余拷贝，GPU 上传完成后释放 CPU 原始像素/顶点字节
-- [ ] **`P1-A3` Vulkan 内存与零停顿上传**：接入 **VMA** 管理显存与 VRAM 统计；亲手实现 **Graphics Queue 持久映射 Staging Ring Buffer + Fence 异步分帧上传**（流式窗口 `graphicsQueue().waitIdle()` = 0，Mesh 进 `DEVICE_LOCAL` VRAM，合并 Barrier，可见性与 GPU 驻留解耦）
-- [ ] **`P1-A4` 诊断浮层、轻量热重载（可降级项）与 Godot 4.x 终局对标**：在 Vulkan/demo 可选编译目标中接入极简 ImGui 诊断浮层（消费纯 POD 快照：帧阶段、Streaming/Staging 水位、VMA 显存/RSS、单帧分配数、资产驻留表 + 上传预算/阴影/GC 或热重载受控调控，绝不做场景编辑）；完成 5 次中位数冷/热缓存、严格流式窗口 P99 与 **Godot 4.x** 同份 Sponza 对标报告，打标签 **`v1.0`** 正式封版
+### 下一步唯一切口（渲染系统底层）
+- [ ] **改造前真实基线**：用 `profile-vk` + Tracy 与 RenderDoc 采集 Sponza 上传停顿、帧时间与 GPU Pass 分布
+- [ ] **Vulkan 材质 GPU UAF 修复与上限解除**：将 `materials` 释放纳入 `pendingMaterials[pendingSlot]` 延迟销毁队列；用动态扩容 `DescriptorPool` 解除 255 材质硬上限
+- [ ] **消除 `vkQueueWaitIdle` 异步 Staging 上传**：替换 `createGpuTextures()` 的 `graphicsQueue().waitIdle()` 为 Graphics Queue 上的 **Fence + 持久映射 Staging Ring 分帧异步上传**，合并批内 Barrier，并按需将 Mesh 迁入 `DEVICE_LOCAL` VRAM
+- [ ] **前后实证收口**：对比改造前后 Tracy 火焰图与 RenderDoc 抓帧，记录可复现数据与 2 分钟对比演示，打标签封板
 
-**验收标准（v1.0 封版硬门禁）**
-- 稳态主循环每帧主线程堆分配 = **0 次**（分配器钩子 / `heaptrack` / Tracy 实证）；
-- Sponza 流式加载窗口内 `graphicsQueue().waitIdle()` = **0 次**、`validation_errors == 0`，VMA 统计 `vkAllocateMemory` 显著收敛；
-- `debug` / `release` / `asan` / `tsan` / `check_format` / 修实版 `check_deps.py` 全绿，且 `YR_BUILD_VULKAN_BACKEND=OFF` 与 `runtime_headless` 零 Vulkan/GLFW/ImGui 依赖；
-- 产出经得起复现的 Sponza 冷/热缓存 + 流式窗口 P99 + `perf stat` + Godot 4.x 同口径对标报告；
-- 能脱稿答穿 [`runtime-audit-2026-12.md`](runtime-audit-2026-12.md) §5 全部 10 道大厂面试官追问。
-
-**明确不做**：传统 GUI 场景编辑器（Hierarchy/Inspector/Gizmo/Undo-Redo）、任何新渲染特效（IBL/SSAO/SSR/Bloom/TAA/Deferred/RT）、脚本 VM、物理引擎、网络同步、Pacman 及一切玩法节点扩展。
-**降级阀门（D36）**：若单卡超期 >3 天影响封版节点，优先降级/砍掉轻量热重载，其次先用无压缩预生成 mip `.yrtex` 打通再补 BCn；绝不妥协 P0 清零、稳态 0 分配、Staging Ring 零 `waitIdle` 和 Godot 4.x 严谨评测四条底线。
+**明确不做**：GUI 编辑器 / ImGui 浮层、任何新渲染特效（IBL/SSAO/SSR/Bloom/TAA/Deferred/RT）、离线 BCn 烘焙管线、脚本 VM、物理引擎、网络同步、独立 Transfer Queue 与自研显存子分配器（后两者保留在 Stretch）。
 
 ---
 
@@ -666,7 +655,7 @@ M1 的核心学习目标已经完成大半。剩余 `ObjectID` 只做值类型�
 
 | # | 想法 | 依赖 | 学习价值 | 备注 |
 |---|---|---|---|---|
-| S1 | 脚本绑定：嵌入 Lua 或自研极简 bytecode VM | M2 | ★★★★★ | 反射系统的终极检验；`03-learning-map.md` 有阅读材料 |
+| S1 | 脚本绑定：嵌入 Lua 或自研极简 bytecode VM | M2 | ★★★★★ | 反射系统的终极检验 |
 | S2 | `YR_BIND_METHOD` 方法绑定 + 从脚本调用 | M2 | ★★★★ | 对照 Godot `method_bind.h` |
 | S3 | ECS 数据层：把 Component 数据搬进 SparseSet/Archetype，与 Object 树并存 | M4 | ★★★★★ | 对照 EnTT/flecs；写 benchmark 说明两种范式适用场景 |
 | S4 | `IPhysicsBackend` + 玩具 AABB/扫掠实现 + 固定步长插值 | M4 | ★★★ | 理解"物理作为 Server" |
@@ -702,5 +691,5 @@ M1 的核心学习目标已经完成大半。剩余 `ObjectID` 只做值类型�
 - [ ] 对着架构图能脱稿讲清这个里程碑新增的模块：为什么存在、和谁协作、失败模式是什么
 - [ ] `00-vision.md` §4 成功判据里相关条目打勾
 - [ ] 新增/推翻的决策写进 `06-decisions.md`
-- [ ] `07-portfolio.md` 更新（这个里程碑能往简历/博客里写什么）—— M7（首个视觉节点）之前可以跳过
+- [ ] 阶段收口同步更新 `README.md` 与相关专题文档
 - [ ] git tag：`v0.M?`

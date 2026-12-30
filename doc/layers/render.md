@@ -162,9 +162,9 @@
 - **Godot 对照**：`servers/display/display_server.h` 的 headless 形态（对照阅读）。
 - **遗留 / 已知缺口**：`initialized_` 目前只作状态标记，`present` 不校验它；无依赖 `initialized_` 的行为。真实后端（`yr_render_vulkan`）当前已接入 MeshPipeline。
 
-## Vulkan 后端（`yr_render_vulkan`，M9.0c mesh/pipeline）
+## Vulkan 后端（`yr_render_vulkan`，M9.5 PBR + M11 Tracy）
 
-> 代码位置：公开头 `engine/render/vulkan/include/yr/render/vk/vulkan_backend.h` + 私有实现 `src/{vulkan_backend,platform_window,vk_instance,vk_surface,vk_device,vk_device_selection,vk_swapchain,vk_command_pool,vk_frame_sync,vk_depth_buffer,vk_mesh_pipeline,vk_debug}.{h,cpp}` + shader `shaders/{mesh.vert,mesh.frag}` + 编译期配置唯一入口 `src/vk_hpp.h`。
+> 代码位置：公开头 `engine/render/vulkan/include/yr/render/vk/vulkan_backend.h` + 私有实现 `src/{vulkan_backend,platform_window,vk_instance,vk_surface,vk_device,vk_device_selection,vk_swapchain,vk_command_pool,vk_frame_sync,vk_depth_buffer,vk_mesh_pipeline,vk_shadow_pipeline,vk_tracy,vk_debug}.{h,cpp}` + shader `shaders/{mesh.vert,mesh.frag,shadow.vert,shadow.frag}` + 编译期配置唯一入口 `src/vk_hpp.h`。
 > 构建开关 `YR_BUILD_VULKAN_BACKEND`（默认 **OFF**）：关掉时本 target 与 `apps/render_demo` 都不存在，默认构建不需要 Vulkan SDK / GLFW。**开这个开关用 `cmake --preset debug-vk`（或 `release-vk`）构建/开发**；clangd 需把根 `compile_commands.json` 指向该 preset 的 DB（`tools/link_compile_commands.sh debug-vk`），否则拿不到 vulkan TU 的编译命令、找不到 `<vulkan/...>`。环境细节见 `../05-engineering.md` §1 的 Vulkan SDK 行。
 
 - **公开头必须 vulkan-free / GLFW-free**：`vulkan_backend.h` 只 include `<memory>` 与 `<yr/render/backend.h>`，用 PIMPL（`struct Impl` + `std::unique_ptr<Impl>`）把 `VkInstance` / `GLFWwindow` 关在 `.cpp` 与 `src/` 私有头里。这是"图形 API 不越过本层"的可编译证据。
@@ -183,7 +183,7 @@
 - **mesh buffer**：vertex 与 index 数据写入同一个 host-visible/coherent buffer；index 区从 `vertexBytes` 偏移开始。当前这是 M9.0c 的简化路径，不使用 device-local staging buffer。
 - **纹理上传**：专用 upload command pool 录制上传，布局转换 `Undefined → TransferDst → ShaderReadOnly`；按 `TextureUpload.colorSpace` 选择 `R8G8B8A8Srgb`（BaseColor/Emissive）或 `R8G8B8A8Unorm`（Normal/MR）。sampler 使用 linear filter / repeat，单 mip level（无 mipmap）。四张 1×1 默认纹理（白 baseColor / 平面 normal / 白 MR / 白 emissive）供缺失 slot 使用。
 - **`present` 资源顺序**：先按 snapshot releases 处理释放，再处理 uploads，最后绘制 items。缺失 mesh/material 的 DrawItem 跳过并增加 `missing_assets`；GPU material 所引用的缺失纹理使用默认白纹理。
-- **延迟释放**：mesh 与 texture 放入上一帧 slot 的 pending 列表，在该 slot fence 完成后销毁；material 没有依赖 GPU 命令的独立对象，release 时立即 erase。
+- **延迟释放（含已知缺陷）**：mesh 与 texture 放入上一帧 slot 的 pending 列表，在该 slot fence 完成后销毁；**已知待修缺陷**：`GpuMaterial` 持有 `vk::raii::DescriptorSet`，当前 `materials.erase()` 会立即调用 `vkFreeDescriptorSets`，在 GPU 仍使用该 descriptor set 时存在真实 GPU UAF（见 `../render-audit.md`）。
 - **Y-up 约定与负高度 viewport**：`TransformPod` 约定世界 +Y 向上，而 Vulkan NDC 的 +Y 向下。渲染使用负高度 viewport 翻回 Y-up；因此当前保持 `eCullNone`。
 - **一帧算法（`Impl::renderFrame`）**：等待当前 slot fence → 清理该 slot 的 pending mesh/texture → 更新 Frame UBO（camera/lights/shadow）→ acquire image → 若 shadow enabled：录 depth-only shadow pass（2048²，逐 item push model+lightViewProj）→ 主 dynamic rendering（color + slot depth）→ 对每个有效 DrawItem 绑定 mesh / 材质四贴图 descriptor，推送 128B constants 并 `drawIndexed`（方向光采样 shadow map + 3×3 PCF）→ submit2 → present。acquire 的 image index 与 frame slot 是两套索引；不建 render pass / framebuffer。
 - **相机由 host 提供**：host 计算 `CameraPod`（`Mat4::perspective` + `Mat4::lookAt`）后调 `MainLoop::setCamera`；阶段 10 的 `RenderExtractSystem::extract` 把它原样写入快照，默认 identity。后端只消费快照，不计算相机。
@@ -192,10 +192,10 @@
 - **0×0 跳过**：host 在阶段 1 调 `pollEvents()`；`present()` 在 framebuffer 为 0×0（最小化）时直接返回，不 acquire、不重建。
 - **OOD / Suboptimal → 重建**：`needsRecreate()` 用 surface 能力 + `computeExtent()` 计算期望 extent。重建先 `waitIdle`，重建 swapchain 与 depth/frameSync，depth 初始化标记清空；MeshPipeline 仅重新创建 graphics pipeline，descriptor set layout 和 pipeline layout 保留；pending mesh/texture 队列清空。acquire OOD 不推进 slot；异常只记日志，下一帧重试。
 - **`shutdown()` 先 `waitIdle` 再销毁同步对象**：fence / semaphore / command buffer 不能在提交仍 pending 时释放。
-- **snapshot v2 dump/replay**：格式包含 camera eye、uploads、releases；首帧 dump 带完整初始 uploads，因此可独立 replay，不依赖 runtime 资源对象。后续帧只带增量，单独 dump 不保证可 replay。
+- **snapshot v3 dump/replay**：格式包含 camera eye、lights、shadow、uploads、releases；首帧 dump 带完整初始 uploads，因此可独立 replay，不依赖 runtime 资源对象。后续帧只带增量，单独 dump 不保证可 replay。
 - **单快照 vs frame-in-flight（M7/D22）**：`kFramesInFlight = 2` 缓冲的是 command buffer / fence / semaphore，不是 `RenderSnapshot`；`present()` 同步到 submit，GPU 执行异步。backend 在 record 阶段把 camera/world 复制进 command buffer/push constant，不保留快照指针，因此 M7 单快照安全；snapshot ring 按 D22 推迟到出现真实异步消费者。
-- **`shouldClose()` 是 host 级平台查询**：不属于 `RendererBackend` 契约；M7a 起由 `DemoLoop::pollInput` 在阶段 1 泵事件后消费并调 `requestQuit()`。`pollEvents()` 同样只由 host 在阶段 1 调用，`present()` 不再泵事件。
-- **`Key` / `isKeyDown()` 是 host 级输入查询（M7c）**：`Key` 只覆盖 W/A/S/D，`isKeyDown()` 在 `pollEvents()` 之后读取当前按键状态；二者不属于 `RendererBackend` 契约，公开头仍保持 GLFW-free。
+- **平台窗口与输入接口（待解耦）**：`pollEvents()` / `shouldClose()` / `Key` / `isKeyDown()` / `setInputCallbacks()` / `setCursorCaptured()` 目前仍附着在 `VulkanBackend` 上（不属于 `RendererBackend` 契约，公开头保持 GLFW-free）。
+- **Tracy GPU 剖析（`vk_tracy.h`）**：`YrVkTracyContext` 在 `Device` 与 `uploadCommandPool` 就绪后初始化，在 `shutdown()` 的 `waitIdle()` 之后、池销毁之前释放；驱动不支持 timestamp 时安全退化为 no-op。
 - `create_vulkan_backend()` 与 `create_null_backend()` 同形（返回 `std::unique_ptr<RendererBackend>`）；`initialize` 把 Vulkan-Hpp 抛出的异常翻译成"日志 + `false`"，构造窗口/instance 失败不会泄漏半成品。
 
 ### Vulkan 资源与生命周期（M9.0c）
@@ -229,7 +229,7 @@
 - **公开头保持 vulkan-free / GLFW-free**：`pollEvents()` / `shouldClose()` 是 host 级平台接口，不是 `RendererBackend` 契约。
 
 - **析构顺序**：等待 device idle 后，mesh/material/texture/pending/default texture 清理；descriptor sets → descriptor pool → sampler / upload command pool → unmap frame UBO → frame sync / command pool → MeshPipeline / depth / swapchain；最后释放 frame UBO buffer/memory，再销毁 device。所有 Vulkan 子资源均在 device 存活时销毁。
-- **已知缺口**：PBR 只做直接光，无 IBL/skybox；alpha blend 不排序，`BLEND` 按 Opaque；shadow 只有单张方向光、shadow pass 不做 alpha mask；无 mipmap/anisotropy；device loss 后不重传资源；host-visible mesh buffer 是 M9.0c 简化实现；Sponza 4K 纹理 worker 解码/1K 缓存待做。
+- **已知缺口**：PBR 只做直接光，无 IBL/skybox；alpha blend 不排序，`BLEND` 按 Opaque；shadow 只有单张方向光、shadow pass 不做 alpha mask；无 mipmap/anisotropy；device loss 后不重传资源；mesh 走 `HOST_VISIBLE`、纹理上传同步 `waitIdle()`、材质 release 缺延迟释放且池上限 256（详见 `../render-audit.md`）。
 
 **Yo_Renderer 借鉴处置**（M6 期间的正式结论）：
 
@@ -248,4 +248,4 @@
 ## 本层遗留 / 接线现状
 
 - **快照的产出在 engine 层**：`yr_engine` 的 `RenderExtractSystem`（`engine/engine/include/yr/engine/render_extract.h`）是 `SceneTree → RenderSnapshot` 的唯一单向转换点（D7 规则②）；帧阶段 10 `extract_render` 调用它，阶段 11 `present` 把快照交给装配者注入的非拥有 `RendererBackend*`。本层（`yr_render_iface` / `yr_render_null`）只提供契约与 Null 后端，不含抽取逻辑；层契约细节见 `engine.md` 的 `RenderExtractSystem` 小节。
-- M9.5 已接入四贴图 PBR、多光源与单方向光 shadow；仍然没有 IBL/skybox、alpha blend 排序、spot light、点光/级联阴影、mipmap/anisotropy、device-loss 重传；Sponza 4K 纹理 worker 解码/1K 缓存待做。其余推迟项见 `../02-roadmap.md`。
+- M9.5 已接入四贴图 PBR、多光源与单方向光 shadow，M9.5d-0 已完成 Sponza 4K 纹理 worker 异步解码；当前渲染系统底层的主要瓶颈与改造规划见 [`../render-audit.md`](../render-audit.md)。其余推迟项见 `../02-roadmap.md`。

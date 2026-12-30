@@ -33,7 +33,7 @@
 | **ccache** | ❌ 未装 | — | `sudo apt install ccache` —— 安排在 **Day 5**（做 CI 缓存时才知道它省了多少）。CMake 侧用 `find_program` 探测，装了就用、没装不报错 |
 | clangd | ✅ **已接入** | apt 安装 | 根目录 `compile_commands.json` 用 `tools/link_compile_commands.sh debug-vk` 指向**开了 Vulkan 后端**的 DB（`build/debug-vk/`，含全部 target + vulkan TU 的 `-isystem`；`debug`/`release`/`asan` 的 DB 里 0 条 vulkan 条目）；`.vscode/settings.json` 里已禁用 C/C++ 扩展的 IntelliSense 避免冲突 |
 | doxygen / graphviz | ❌ 未装 | — | 可选（Stretch 生成调用图/依赖图） |
-| Tracy | ❌ 未装 | — | S10 可选，用 git submodule |
+| Tracy | ✅ **已接入** | v0.11.1（`cmake/YrTracy.cmake`） | `YR_ENABLE_TRACY=ON` 时生效（`profile`/`profile-vk`），关闭态零依赖 |
 | gcovr / lcov | ❓ 待查 | — | **可选**，想看覆盖率时再装：`sudo apt install python3-pip gcovr`。只统计，不做门禁 |
 
 **硬件**：12 线程 CPU / 31GB RAM / 磁盘剩余 240GB；GPU = **NVIDIA RTX 5060**（驱动报 Vulkan 1.4.351，`/usr/share/vulkan/icd.d/nvidia_icd.json`）+ **llvmpipe**（`lvp_icd.json`）兜底。
@@ -57,22 +57,17 @@
 
 ### 2.2 CMakePresets
 
-已建（`debug` / `release` / `asan`，见 `CMakePresets.json`）：
+已建（见 `CMakePresets.json`）：
 
 | preset | 用途 | 关键开关 |
 |---|---|---|
 | `debug` | 日常开发 | `CMAKE_BUILD_TYPE=Debug`；`YR_ENABLE_ASSERTS=ON`、`YR_ENABLE_DEBUG_LOG=ON` |
-| `release` | 性能测试 / 录屏 | `CMAKE_BUILD_TYPE=Release`（带 `-O3 -DNDEBUG`）；`YR_ENABLE_ASSERTS=OFF`、`YR_ENABLE_DEBUG_LOG=OFF`、`YR_ENABLE_LOG=ON` |
-| `asan` | 内存/UB 检查 | Debug + `YR_ENABLE_SANITIZERS=ON`（`-fsanitize=address,undefined -fno-sanitize-recover=all`） |
-| `debug-vk` | Vulkan 后端开发 | 同 `debug` + `YR_BUILD_VULKAN_BACKEND=ON`（`build/debug-vk/`，clangd 的 DB 指这里） |
+| `release` | 性能测试 / 录屏 | `CMAKE_BUILD_TYPE=Release`（`-O3 -DNDEBUG`）；`YR_ENABLE_ASSERTS=OFF`、`YR_ENABLE_DEBUG_LOG=OFF`、`YR_ENABLE_LOG=ON` |
+| `asan` | 内存 / UB 检查 | Debug + `YR_ENABLE_SANITIZERS=ON`（`-fsanitize=address,undefined -fno-sanitize-recover=all`） |
+| `tsan` | 并发数据竞争检查 | Debug + `YR_ENABLE_TSAN=ON`（配合 `./tools/ctest_tsan.sh` 运行，已接入 CI） |
+| `debug-vk` | Vulkan 后端开发 | 同 `debug` + `YR_BUILD_VULKAN_BACKEND=ON`（clangd 的 DB 指这里） |
 | `release-vk` | Vulkan 后端性能 / 录屏 | 同 `release` + `YR_BUILD_VULKAN_BACKEND=ON` |
-
-推迟：
-
-| preset | 何时 | 关键 flag |
-|---|---|---|
-| `tsan` | M10 | `-fsanitize=thread`（**不能与 asan 同用**） |
-| `ci` | 不单独建 | CI 用 `release` + 命令行 `-DYR_WARNINGS_AS_ERRORS=ON`，避免 preset 数量翻倍 |
+| `profile` / `profile-vk` | Tracy CPU/GPU 剖析 | `RelWithDebInfo` + `YR_ENABLE_TRACY=ON` + `YR_TRACY_ON_DEMAND=ON` + `YR_ENABLE_ASSERTS=OFF` |
 
 每个 preset 都要能用 `ctest --preset <name>` 跑测试。
 
@@ -276,45 +271,12 @@ handler 目前非线程安全，约定在启动线程前设置（M10 修）。
 
 ---
 
-## 9. ★ AI 协作下的工作法（本项目最重要的一节）
+## 9. AI 协作规范
 
-> **2026-11-20 重定位（用户主导架构，AI 填充细节）**：
-> 实践证明，“AI 设计好头文件模板与架构，让用户去填函数实现”是本末倒置——既剥夺了最核心的架构思考，又比自己从头写更别扭。
-> 现在的铁律是：**AI 只指明方向与问题 → 用户主导讨论架构并亲自写架构骨架（头文件/数据结构/核心接口） → AI 填充具体实现细节、周边代码与测试。**
-
-### 9.1 铁规则
-1. **严禁 AI 预先设计架构模板让用户填空。**
-   - AI 在任务开始时只指出要解决的核心问题、推进方向与既有边界约束；
-   - **架构设计归用户**：用户提出思路并与 AI 讨论取舍，由用户亲手编写头文件、数据结构、类边界与核心骨架；
-   - **细节填充归 AI**：在用户写好的架构骨架上，AI 负责填充函数细节、错误处理、CLI/CMake 接线与测试用例。
-2. **一个 commit 一件事。** 搬运与改逻辑永不混在同一个 commit。
-3. **每个模块完成后能讲清取舍**：为什么这样设计数据结构、和谁协作、失败模式是什么。
-
-### 9.2 每个模块的标准流程
-```
-1. AI 指明推进方向与要解决的核心问题（不给代码模板、不预设结构）
-2. 用户思考并主导讨论架构方案（数据怎么组织、接口怎么划、线程/生命周期怎么管）
-3. 用户亲手编写架构骨架（头文件、核心数据结构、类定义与主干控制流）
-4. AI 按照用户的架构骨架填充实现细节、CLI/CMake 接线与单元测试
-5. 跑通 debug / release / asan / tsan 验证，用户 review 后小步 commit
-```
-
-### 9.3 卡住了怎么办（按顺序尝试，不要第一步就问 AI）
-1. 把问题写成一句话（写不出来 = 还没定位问题）。
-2. 最小复现：写一个 20 行的独立 `.cpp` 复现，与引擎无关。
-3. `clang -E` 展开宏 / `gdb` 单步 / 加日志缩小范围。
-4. 读 Godot 对应文件（`04-godot-study.md`）——大多数问题成熟引擎都遇到过。
-5. 搜具体错误信息（编译器报错原文、VUID、断言文本）。
-6. **此时**再向 AI 提问。要求它先给契约层解释（顺序 / 所有权 / 失败），需要时再给实现；
-   不要把"能跑"当成"懂了"。
-7. 排查过程**不需要记录**，除非：① 同一个坑踩了第二次 → 写进 `02-roadmap.md` 对应里程碑的"常见坑"；
-   ② 它推翻了某个设计 → 写 ADR。反复出现的坑才是知识，一次性的坑不是。
-
-### 9.4 多会话分工（可选，按阶段切分）
-
-如需分会话，只需按阶段切分，不搞繁琐交接仪式：
-- **架构讨论会话**：只指出推进方向，与用户讨论架构方案；
-- **代码填充与测试会话**：基于用户写好的头文件与架构骨架，填充实现细节、CMake 与测试。
+> 当前协作分工与防过载规则统一以根 [`AGENTS.md`](../AGENTS.md) §3–§4 为唯一权威（此处不再维护重复版本）：
+> - AI 负责编写与维护代码、测试与文档；用户负责关键架构决策、代码 Review 确认与亲手性能剖析验证；
+> - 涉及子代理或 Swarm 时统一使用 **Helium** 模型，完成后及时清理；
+> - 每次改动必须通过 `debug` / `asan` / `tsan` / `check_format.sh` / `check_deps.py` 门禁。
 
 ---
 
@@ -334,7 +296,7 @@ handler 目前非线程安全，约定在启动线程前设置（M10 修）。
 > `third_party/` 是 vendored 上游代码，必须保持字节不变（D29），因此脚本统一排除；`clang-format-18` 是本机 `clang-format` 的同版本别名。
 
 **commit 历史本身就是作品的一部分**：一个能看出"设计→实现→重构→测试"节奏的历史，
-比一个只有 20 个大 commit 的历史有说服力得多（`07-portfolio.md` §2）。
+比一个只有 20 个大 commit 的历史有说服力得多。
 
 ---
 
@@ -411,11 +373,10 @@ build/<preset>/assets/   # 构建时拷贝（或 yr_pack 产物 .yrpak）
 | `doc/01-architecture.md` | 分层 / 契约变化时 | Mermaid 图与代码一致 |
 | `doc/05-engineering.md` §1 | 装了新工具时 | 工具表现状与本机一致 |
 | `README.md`（根） | 每里程碑收口 | 里程碑表、构建命令、截图/GIF 是最新的 |
-| `benchmarks/README.md` | 每个实验（E1~E16） | 方法可复现 + 有结论 + 有"对设计的影响" |
-| `doc/07-portfolio.md` | 里程碑收口时看；M7 后大修 | §2 自检问题是否仍答得出、§3 展示物打勾 |
+| `doc/render-audit.md` | 渲染改造前后 | 同步架构瓶颈、改造方案与 Tracy/RenderDoc 实测数据 |
+| `benchmarks/README.md` | 基准测试变更时 | 方法可复现 + 有结论 |
 
-**不产出**：周记、设计笔记、Godot 对照笔记、evidence 文件。
-这些信息分别由 **commit message 正文**（高频理由）、**ADR**（架构取舍）、**代码注释**（离开代码就会失效的细节，如内存序、帧阶段顺序、快照字段单位）承载。
+**不产出**：周记、过程性设计笔记。关键信息分别由 **`doc/06-decisions.md`（ADR）**、**`doc/tasks/` 或专题文档（实测记录）**、**代码注释（离开代码就会失效的细节）**承载；Commit 保持简洁单行 subject。
 
 **根 README 的最小结构**（M0 建骨架，M7/M11 补内容）：
 项目一句话 → 状态与里程碑进度表 → 架构图 → `runtime_headless` 终端输出 / `render_demo` 的 GIF → 构建与运行（三条命令）→

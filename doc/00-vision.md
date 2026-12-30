@@ -60,7 +60,7 @@
 
 | 不做 | 理由 | 例外 |
 |---|---|---|
-| 完整编辑器 GUI | 无底洞，且传统场景编辑器（Hierarchy/Inspector/Gizmo）与 Runtime 底层核心弱相关、简历高度同质化 | **不做场景编辑器**；M11 允许在 Vulkan/demo 可选目标中接入极简 ImGui **运行时诊断浮层**（只消费 POD 诊断快照与少量受控调控，D36） |
+| 完整编辑器 GUI | 无底洞，与 Runtime 底层核心弱相关 | 不做 GUI 编辑器，也不做 ImGui 浮层（D37） |
 | 脚本语言绑定（GDScript/Lua） | 需要一整套 VM，会吃掉全部时间 | 列为 stretch（`02-roadmap.md` §S1） |
 | 物理引擎 | 只需理解"物理作为 Server 如何被调度" | 实现一个 `IPhysicsBackend` 接口 + 玩具 AABB 实现即可 |
 | 音频 | 同上 | 接口留空 |
@@ -97,20 +97,17 @@
 - [ ] M9.5：ToyCar（仓库内）与 Sponza（外部路径，压力测试）在基础 PBR 材质、平行光/点光、单张阴影下正确显示；validation 0；不含 IBL/skybox/GUI。
 - [ ] Runtime 侧代码 **零** `#include <vulkan/...>`（CI grep 检查）——这是"解耦"的硬指标。
 
-### 4.4 大场景流式运行时、资产管线与可观测性（2026-12-04 更新，ADR D36）
-- [ ] **稳态零堆分配**：通过分配器钩子 / `heaptrack` / Tracy 实证，静态或移动相机场景下主循环稳态每帧堆分配为 **0 次**。
-- [ ] **离线增量 Cook + 池化流式**：`yr_cook` 将 glTF 烘焙为对齐二进制 `.yrmesh` + 预生成 mipmap 与 BCn 块压缩纹理（含 Content Hash 增量缓存）；运行期 Mesh 与纹理全部上 `JobSystem` worker 并消除 64 MiB `mmap` 缺页风暴，GPU 上传后释放 CPU 原始像素/顶点字节。
-- [ ] **Vulkan 零停顿上传与内存边界**：接入 VMA 消除每资源 `vkAllocateMemory` 上限风险；持久映射 Staging Ring Buffer + Fence 异步分帧上传（流式窗口内 `graphicsQueue().waitIdle()` 次数为 **0**，Mesh 进 `DEVICE_LOCAL` VRAM）；平台窗口与 `VulkanBackend` 解耦。
-- [ ] **数据驱动诊断浮层与严谨评测**：可选 ImGui 诊断浮层消费纯 POD 诊断快照（核心层与 headless 零 ImGui 依赖）；产出 5 次中位数冷/热缓存加载、严格流式窗口 P99 帧抖动、`perf stat` 缺页对比及与 **Godot 4.x** 同份 Sponza 的外部基线对标报告。
-- [ ] GitHub Actions：push 触发 `debug` / `release` / `asan` / `tsan` + 格式检查 + 修实后的架构门禁（含双引号 include 与后端头文件隔离检查）。
+### 4.4 渲染系统底层与可观测性（2026-12-30 更新，ADR D37）
+- [x] **门禁与测试可信**：GitHub Actions 触发 `debug` / `release` / `asan` / `tsan` + 格式检查 + 修实后的架构门禁（含双引号 include 与后端头文件隔离）；全量测试秒级完成。
+- [x] **剖析观测底座**：可选 Tracy CPU/GPU 埋点（`profile` / `profile-vk`），关闭态零依赖、零开销。
+- [ ] **Vulkan 零停顿上传与 GPU 生命周期安全**：修复材质释放 `DescriptorSet` GPU UAF 并解除 255 材质硬上限；消除上传路径 `graphicsQueue().waitIdle()`，改为 Fence + 持久映射 Staging Ring 分帧异步上传（按需将 Mesh 迁入 `DEVICE_LOCAL` VRAM、合并批内 Barrier）；用 Tracy / RenderDoc 实证前后对比。
 
 ### 4.5 理解与表达（最重要，也最容易被跳过）
 - [ ] 能对着架构图脱稿讲 20 分钟：每层为什么存在、数据怎么流、哪里是单线程边界。
 - [ ] 对着 `01-architecture.md` 的任意一个模块，能说出 Godot 里对应的是哪个文件、关键差异是什么。
-- [ ] 能回答 `07-portfolio.md` §5 的面试题，且答案里包含**自己的取舍**而非背书。
-- [ ] 能说出**至少一个**自己后来推翻的设计，以及当时为什么会那么想（有被推翻的 ADR 最好，口头讲清也算——不设数量指标）。
-- [ ] **`git log` 读下来能看出设计怎么演进的**：commit message 正文里能找到"为什么这么改"。
-      这是取消仓库内笔记之后（ADR D17）唯一的高频记录载体——写它是为了**三个月后的自己**能看懂，不是为了给别人看。
+- [ ] 能回答 [`runtime-audit-2026-12.md`](runtime-audit-2026-12.md) §5 的核心追问，且答案里包含**自己的取舍**而非背书。
+- [ ] 能说出**至少一个**自己后来推翻的设计，以及当时为什么会那么想（见 `06-decisions.md`）。
+- [ ] **关键取舍与实测数据落盘文档**：Commit 保持简洁单行 subject，设计演进和实测验证沉淀在 `doc/06-decisions.md` 与 `doc/tasks/`。
 
 ---
 
@@ -131,7 +128,7 @@
 | RenderSnapshot / Backend | POD 契约、双缓冲、frame-in-flight | 逻辑线程 / 渲染线程边界 |
 | tools + CI | CMake 现代用法、Python/脚本 | 构建系统、资源打包、自动化质量门禁 |
 
-这张表同时是 `07-portfolio.md` 里简历与面试话术的素材来源。
+这张表同时可作为简历与面试讲解的素材来源。
 
 ---
 
@@ -200,7 +197,7 @@ graph LR
 | 运行时成形 | M4~M5 | 5~6 | 3.5 个月 | headless 世界 tick + 快照 dump/replay |
 | 可视化链路 | M6~M7 | 5~7 | 5 个月 | **Runtime 驱动的 Vulkan 画面** ← 首个主要作品节点 |
 | 持久化与并行 | M8~M10 | 8~11 | 7.5 个月 | 场景存读档 + 资源桥接 + 任务系统 |
-| 封版换血 | M11 | 寒假 2–3 周 + 新学期前 2 个月 | v1.0 封版 | 大场景流式运行时 + `yr_cook` + VMA/Staging Ring + 诊断浮层 + Godot 4.x 对标报告（D36） |
+| 收口升级 | M11 | 按切口聚焦推进 | 渲染底层收口 | 门禁修实 + Tracy 底座 + 消除 `vkQueueWaitIdle`（Fence/Staging Ring）+ RenderDoc/Tracy 实证（D37） |
 
 假期（寒假/暑假）按 3 倍速折算。**如果某个里程碑超期 50%，不要压缩验收标准，而是砍它的功能范围**（见 `02-roadmap.md` 每个 M 的"降级方案"）。
 
