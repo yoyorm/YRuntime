@@ -25,50 +25,26 @@ namespace yr::engine {
     inputSystem_ = system;
   }
 
-  MainLoop::MainLoop(scene::SceneTree& tree, evt::EventBus& events) noexcept : sceneTree_(tree), eventBus_(events) {
-    stats_.setPhaseReported(Phase::kBeginFrame, true);
-    stats_.setPhaseReported(Phase::kFlushEvents, true);
-    stats_.setPhaseReported(Phase::kPhysicsSteps, true);
-    stats_.setPhaseReported(Phase::kProcess, true);
-    stats_.setPhaseReported(Phase::kPostProcess, true);
-    stats_.setPhaseReported(Phase::kApplyStructure, true);
-    stats_.setPhaseReported(Phase::kExtractRender, true);
-    stats_.setPhaseReported(Phase::kPresent, true);
-    stats_.setPhaseReported(Phase::kEndFrame, true);
-  }
+  MainLoop::MainLoop(scene::SceneTree& tree, evt::EventBus& events) noexcept : sceneTree_(tree), eventBus_(events) {}
 
   void MainLoop::tick(double realDelta) {
     YR_PROFILE_ZONE_N("MainLoop::tick");
     realDelta_ = realDelta;      // 进入阶段 0 前暂存本帧 real delta；beginFrame 算 gameDelta 并累积物理
     (void)frameTimer_.restart(); // 整帧计时的起点
-    (void)phaseTimer_.restart();
 
     beginFrame();
-    phaseDurations_[static_cast<std::size_t>(Phase::kBeginFrame)] = phaseTimer_.restart();
     pollInput();
-    phaseDurations_[static_cast<std::size_t>(Phase::kPollInput)] = phaseTimer_.restart();
     flushMessages();
-    phaseDurations_[static_cast<std::size_t>(Phase::kFlushMessages)] = phaseTimer_.restart();
     flushEvents();
-    phaseDurations_[static_cast<std::size_t>(Phase::kFlushEvents)] = phaseTimer_.restart();
     pumpAssets();
-    phaseDurations_[static_cast<std::size_t>(Phase::kPumpAssets)] = phaseTimer_.restart();
     prePhysics();
-    phaseDurations_[static_cast<std::size_t>(Phase::kPrePhysics)] = phaseTimer_.restart();
     physicsSteps();
-    phaseDurations_[static_cast<std::size_t>(Phase::kPhysicsSteps)] = phaseTimer_.restart();
     processPhase();
-    phaseDurations_[static_cast<std::size_t>(Phase::kProcess)] = phaseTimer_.restart();
     postProcess();
-    phaseDurations_[static_cast<std::size_t>(Phase::kPostProcess)] = phaseTimer_.restart();
     applyStructure();
-    phaseDurations_[static_cast<std::size_t>(Phase::kApplyStructure)] = phaseTimer_.restart();
     extractRender();
-    phaseDurations_[static_cast<std::size_t>(Phase::kExtractRender)] = phaseTimer_.restart();
     present();
-    phaseDurations_[static_cast<std::size_t>(Phase::kPresent)] = phaseTimer_.restart();
     collectGarbage();
-    phaseDurations_[static_cast<std::size_t>(Phase::kCollectGarbage)] = phaseTimer_.restart();
     endFrame();
   }
 
@@ -168,9 +144,7 @@ namespace yr::engine {
   }
 
   void MainLoop::endFrame() {
-    const core::Duration endFrameCost = phaseTimer_.elapsed();
-    phaseDurations_[static_cast<std::size_t>(Phase::kEndFrame)] = endFrameCost;
-    stats_.recordFrame(frameTimer_.elapsed(), phaseDurations_, physicsStepsFrame_);
+    stats_.recordFrame(frameTimer_.elapsed(), physicsStepsFrame_);
     YR_PROFILE_FRAME();
   }
 

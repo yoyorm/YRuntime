@@ -3,7 +3,6 @@
 #include <yr/core/timer.h>
 #include <yr/engine/frame_stats.h>
 
-#include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -17,22 +16,12 @@
 using yr::core::Duration;
 using yr::engine::FrameStats;
 using yr::engine::FrameStatsConfig;
-using yr::engine::kPhaseCount;
-using yr::engine::Phase;
-
-namespace {
-
-  std::array<Duration, kPhaseCount> emptyPhases() {
-    return {};
-  }
-
-} // namespace
 
 TEST_CASE("frame_stats: nearest-rank percentiles over a full window", "[engine][frame_stats][percentile]") {
   FrameStats stats(FrameStatsConfig{8, 0});
 
   for (int i = 1; i <= 8; ++i) {
-    stats.recordFrame(Duration{i}, emptyPhases(), 0);
+    stats.recordFrame(Duration{i}, 0);
   }
 
   CHECK(stats.frameCount() == 8);
@@ -47,7 +36,7 @@ TEST_CASE("frame_stats: ring window keeps only the most recent samples", "[engin
   FrameStats stats(FrameStatsConfig{4, 0});
 
   for (int i = 1; i <= 6; ++i) {
-    stats.recordFrame(Duration{i}, emptyPhases(), 0);
+    stats.recordFrame(Duration{i}, 0);
   }
 
   CHECK(stats.frameCount() == 6);
@@ -56,31 +45,24 @@ TEST_CASE("frame_stats: ring window keeps only the most recent samples", "[engin
   CHECK(stats.totalMax() == Duration{6});
 }
 
-TEST_CASE("frame_stats: per-phase percentiles and reported-phase flag", "[engine][frame_stats][phase]") {
-  FrameStats stats(FrameStatsConfig{4, 0});
+TEST_CASE("frame_stats: report interval can be configured", "[engine][frame_stats][report]") {
+  FrameStats stats(FrameStatsConfig{4, 1000});
+  CHECK(stats.reportInterval() == 1000);
+  stats.setReportInterval(2);
+  CHECK(stats.reportInterval() == 2);
 
-  CHECK_FALSE(stats.isPhaseReported(Phase::kProcess));
-  stats.setPhaseReported(Phase::kProcess, true);
-  CHECK(stats.isPhaseReported(Phase::kProcess));
-
-  for (int i = 0; i < 4; ++i) {
-    auto phases = emptyPhases();
-    phases[static_cast<std::size_t>(Phase::kProcess)] = Duration{(i + 1) * 100};
-    stats.recordFrame(Duration{(i + 1) * 1000}, phases, 0);
-  }
-
-  CHECK(stats.phaseP50(Phase::kProcess) == Duration{200});
-  CHECK(stats.phaseMax(Phase::kProcess) == Duration{400});
-  // 未报告阶段仍可查询样本，只是不进日志。
-  CHECK(stats.phaseMax(Phase::kApplyStructure) == Duration{0});
+  stats.recordFrame(Duration{10}, 0);
+  stats.recordFrame(Duration{20}, 1);
+  CHECK(stats.frameCount() == 2);
+  CHECK(stats.totalMax() == Duration{20});
 }
 
 TEST_CASE("frame_stats: physics steps accumulate across frames", "[engine][frame_stats][physics]") {
   FrameStats stats(FrameStatsConfig{8, 0});
 
-  stats.recordFrame(Duration{10}, emptyPhases(), 1);
-  stats.recordFrame(Duration{10}, emptyPhases(), 0);
-  stats.recordFrame(Duration{10}, emptyPhases(), 2);
+  stats.recordFrame(Duration{10}, 1);
+  stats.recordFrame(Duration{10}, 0);
+  stats.recordFrame(Duration{10}, 2);
 
   CHECK(stats.frameCount() == 3);
   CHECK(stats.totalPhysicsSteps() == 3);
@@ -98,9 +80,9 @@ TEST_CASE("frame_stats: CSV export writes header and one row per frame", "[engin
   {
     FrameStats stats(FrameStatsConfig{8, 0});
     REQUIRE(stats.enableCsv(path));
-    stats.recordFrame(Duration{10}, emptyPhases(), 1);
-    stats.recordFrame(Duration{20}, emptyPhases(), 0);
-    stats.recordFrame(Duration{30}, emptyPhases(), 2);
+    stats.recordFrame(Duration{10}, 1);
+    stats.recordFrame(Duration{20}, 0);
+    stats.recordFrame(Duration{30}, 2);
     stats.finish(); // 显式关闭；析构再调也幂等
   }
 

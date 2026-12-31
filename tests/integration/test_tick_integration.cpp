@@ -206,8 +206,6 @@ TEST_CASE("integration: deterministic headless tick is leak-free and stats-sane"
     CHECK(p95 <= max);
     CHECK(max > yr::core::Duration::zero());
     CHECK(max < std::chrono::seconds(1)); // max 不离谱
-    // 接线阶段应有真实耗时样本（至少 total / process 非零）。
-    CHECK(stats.phaseP95(yr::engine::Phase::kProcess) > yr::core::Duration::zero());
 
     // 丢弃整棵子树所有权，节点立即析构；下一行之后 ObjectDB 应回到基线。
     { std::unique_ptr<yr::scene::Node> released = tree.clearRoot(); }

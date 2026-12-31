@@ -1,6 +1,5 @@
 #pragma once
 
-#include <array>
 #include <cstdint>
 #include <yr/core/timer.h>
 #include <yr/engine/frame_stats.h>
@@ -86,7 +85,7 @@ namespace yr::engine {
     [[nodiscard]] const render::ShadowPod& shadow() const noexcept { return shadow_; }
     void setShadow(const render::ShadowPod& shadow) noexcept { shadow_ = shadow; }
 
-    // 组合持有：记录本帧各阶段耗时、环形窗口与周期报告。构造后、tick 前可配置报告频率 /
+    // 组合持有：记录整帧耗时、环形窗口与周期报告（逐阶段剖析交由 Tracy）。构造后、tick 前可配置报告频率 /
     // CSV 路径 / 静默（setReportInterval(0)）。
     [[nodiscard]] FrameStats& stats() noexcept { return stats_; }
     [[nodiscard]] const FrameStats& stats() const noexcept { return stats_; }
@@ -140,8 +139,6 @@ namespace yr::engine {
 
     FrameStats stats_;
     core::ScopeTimer frameTimer_;
-    core::ScopeTimer phaseTimer_;
-    std::array<core::Duration, kPhaseCount> phaseDurations_{};
   };
 
 } // namespace yr::engine

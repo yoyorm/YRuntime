@@ -55,11 +55,9 @@ namespace yr::engine {
     finish();
   }
 
-  void FrameStats::recordFrame(core::Duration total, const std::array<core::Duration, kPhaseCount>& phaseDurations,
-                               int physicsSteps) {
+  void FrameStats::recordFrame(core::Duration total, int physicsSteps) {
     FrameSample& sample = window_[writeIndex_];
     sample.total = total;
-    sample.phases = phaseDurations;
     sample.physicsSteps = physicsSteps;
 
     writeIndex_ = (writeIndex_ + 1) % windowSize_;
@@ -74,18 +72,6 @@ namespace yr::engine {
     if (reportInterval_ != 0 && frameCount_ % reportInterval_ == 0) {
       report();
     }
-  }
-
-  void FrameStats::setPhaseReported(Phase phase, bool enabled) noexcept {
-    const auto index = static_cast<std::size_t>(phase);
-    if (index < kPhaseCount) {
-      reportPhase_[index] = enabled;
-    }
-  }
-
-  bool FrameStats::isPhaseReported(Phase phase) const noexcept {
-    const auto index = static_cast<std::size_t>(phase);
-    return index < kPhaseCount && reportPhase_[index];
   }
 
   bool FrameStats::enableCsv(const std::string& path) {
@@ -118,19 +104,6 @@ namespace yr::engine {
     return percentileOf(std::move(samples), fraction);
   }
 
-  core::Duration FrameStats::phasePercentile(Phase phase, double fraction) const noexcept {
-    const auto phaseIndex = static_cast<std::size_t>(phase);
-    if (phaseIndex >= kPhaseCount) {
-      return core::Duration::zero();
-    }
-    std::vector<core::Duration> samples;
-    samples.reserve(sampleCount_);
-    for (std::size_t i = 0; i < sampleCount_; ++i) {
-      samples.push_back(window_[i].phases[phaseIndex]);
-    }
-    return percentileOf(std::move(samples), fraction);
-  }
-
   core::Duration FrameStats::totalP50() const noexcept {
     return totalPercentile(0.50);
   }
@@ -139,15 +112,6 @@ namespace yr::engine {
   }
   core::Duration FrameStats::totalMax() const noexcept {
     return totalPercentile(1.0);
-  }
-  core::Duration FrameStats::phaseP50(Phase phase) const noexcept {
-    return phasePercentile(phase, 0.50);
-  }
-  core::Duration FrameStats::phaseP95(Phase phase) const noexcept {
-    return phasePercentile(phase, 0.95);
-  }
-  core::Duration FrameStats::phaseMax(Phase phase) const noexcept {
-    return phasePercentile(phase, 1.0);
   }
 
   void FrameStats::writeCsvRow(core::Duration total, int physicsSteps) {
@@ -163,14 +127,6 @@ namespace yr::engine {
     line += " | total p50=" + formatDuration(totalP50());
     line += " p95=" + formatDuration(totalP95());
     line += " max=" + formatDuration(totalMax());
-    for (std::size_t i = 0; i < kPhaseCount; ++i) {
-      if (!reportPhase_[i]) {
-        continue;
-      }
-      line += " | ";
-      line += phaseName(static_cast<Phase>(i));
-      line += " p50=" + formatDuration(phaseP50(static_cast<Phase>(i)));
-    }
     YR_LOG_INFO("stats", line);
   }
 

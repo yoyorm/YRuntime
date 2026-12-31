@@ -956,14 +956,6 @@ int main(int argc, char** argv) {
   summary += " | stats_window=last " + std::to_string(stats.windowCount()) + "/" + std::to_string(stats.windowSize()) +
              " frames";
   summary += " total p50=" + formatDuration(stats.totalP50()) + " p95=" + formatDuration(stats.totalP95());
-  summary += " pump p50=" + formatDuration(stats.phaseP50(yr::engine::Phase::kPumpAssets)) +
-             " p95=" + formatDuration(stats.phaseP95(yr::engine::Phase::kPumpAssets)) +
-             " max=" + formatDuration(stats.phaseMax(yr::engine::Phase::kPumpAssets));
-  summary += " extract_render p50=" + formatDuration(stats.phaseP50(yr::engine::Phase::kExtractRender)) +
-             " p95=" + formatDuration(stats.phaseP95(yr::engine::Phase::kExtractRender));
-  summary += " present p50=" + formatDuration(stats.phaseP50(yr::engine::Phase::kPresent)) +
-             " p95=" + formatDuration(stats.phaseP95(yr::engine::Phase::kPresent));
-  summary += " gc p50=" + formatDuration(stats.phaseP50(yr::engine::Phase::kCollectGarbage));
   summary += " | items=" + std::to_string(backendStats.items) +
              " draw_calls=" + std::to_string(backendStats.draw_calls) +
              " triangles=" + std::to_string(backendStats.triangles) +

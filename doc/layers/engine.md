@@ -44,7 +44,7 @@
 
   | 签名 | 语义 / 契约 | 失败模式 |
   |---|---|---|
-  | `MainLoop(scene::SceneTree&, evt::EventBus&) noexcept` | 注入非拥有的树 / 总线；构造时标记"已接线阶段"的 per-phase 报告 | — |
+  | `MainLoop(scene::SceneTree&, evt::EventBus&) noexcept` | 注入非拥有的树 / 总线 | — |
   | `void tick(double realDelta)` | 执行 0→13 一次；`realDelta` 是本帧墙钟秒数，由调用方注入；**不读取 quit 标志** | — |
   | `uint64_t frameCount() const` | 已执行的 tick 数（`beginFrame` 累加） | — |
   | `uint64_t frameIndex() const` | 最近一次已执行帧的 0-based 序号；未 tick 时为 0 | — |
@@ -66,7 +66,7 @@
   - **累加器消费 `gameDelta_`**：`accumulator_ += gameDelta_`（`timeScale=0` 即暂停，物理 0 步）；阶段 7 的 `process` 也收 `gameDelta_`。
   - **固定步长 1/60，上限 8**：`while (accumulator_ >= kPhysicsStep && steps < kMaxPhysicsSteps) { onPhysicsStep(1/60); accumulator_ -= kPhysicsStep; ++steps; }`。
   - **spiral 截断 + warn-once**：达到上限后仍有积压时，`accumulator_ = fmod(accumulator_, kPhysicsStep)` 丢弃积压，并只报告一次（`spiralReported_`，避免卡顿时每帧刷屏）。
-- **不变量 / 顺序**：15 个 `protected virtual` 方法（14 个阶段方法 0→13 + 阶段 6 内循环的 `onPhysicsStep`）便于测试探针记录顺序与后续扩展；默认空实现，接线时保持签名不变。`endFrame` 自己计时并汇总入环。
+- **不变量 / 顺序**：15 个 `protected virtual` 方法（14 个阶段方法 0→13 + 阶段 6 内循环的 `onPhysicsStep`）便于测试探针记录顺序与后续扩展；默认空实现，接线时保持签名不变。`endFrame` 汇总整帧耗时与物理步数入环，逐阶段剖析交由 Tracy。
 - **设计原因**：帧阶段的顺序即正确性，集中在一处实现，`Engine` 不复制阶段编排；`tick` 不检查 `shouldQuit`，退出决策留给外层（`../01-architecture.md` §5）。
 
 ### 14 阶段接线现状
@@ -86,9 +86,9 @@
 | 10 | extract_render | `extractRender` | ✅ | `RenderExtractSystem::extract` | 抽取 `MeshInstanceNode` + `LightNode`，填 `items` + lights + shadow + `uploads/releases`；`frame_index` 由 `MainLoop` 写 |
 | 11 | present | `present` | ✅ | `RendererBackend::present(snapshot_)`（非拥有后端） | 后端只读快照；未装配后端时 no-op |
 | 12 | collect_garbage | `collectGarbage` | ✅ | `AssetDatabase::collectGarbage`（fixpoint，非拥有 DB） | 卸载仅剩 DB 持有的资源；GPU 延迟销毁仍归后端 |
-| 13 | end_frame | `endFrame` | ✅ | `FrameStats::recordFrame` | 量本阶段耗时，汇总整帧 / 各阶段 / 物理步数入环 |
+| 13 | end_frame | `endFrame` | ✅ | `FrameStats::recordFrame` | 汇总整帧耗时 / 物理步数入环，并触发 `YR_PROFILE_FRAME()` |
 
-> 空钩子 = 1/2/5，尚未接任何子系统。per-phase 报告只覆盖 0/3/6/7/8/9/10/11/13；阶段 4 已接纹理 completion 与 mesh job，阶段 12 是 GC；两者通常耗时很小，不单独上报。
+> 空钩子 = 1/2/5，尚未接任何子系统。逐阶段耗时剖析已统一交由 Tracy（`YR_PROFILE_ZONE_N` / `YR_PROFILE_FRAME`），不再在 `MainLoop` 维护 per-phase `ScopeTimer` 统计。
 
 - **Godot 对照**：`main/main.cpp` 的 `Main::iteration`。
 - **遗留 / 已知缺口**：空钩子见上表。
@@ -120,7 +120,7 @@
 
 ## FrameStats（`engine::FrameStats`）
 
-- **职责**：帧耗时统计 —— 环形窗口保留最近若干帧的 total 与各阶段耗时，按间隔打印，并可 CSV 导出。
+- **职责**：整帧耗时统计 —— 环形窗口保留最近若干帧的 total 与 physics 步数，按间隔打印，并可 CSV 导出。逐阶段剖析已交由 Tracy。
 - **所有权 / 生命周期**：仅持有 `std::vector` / `std::ofstream`，无外部指针；不可拷贝 / 移动；析构时若 CSV 仍开启则关闭文件。
 - **公开 API**：
 
@@ -128,8 +128,7 @@
   |---|---|---|
   | `struct FrameStatsConfig { size_t windowSize = 4096; uint64_t reportInterval = 1000; }` | 窗口同时是报告滑动窗口；`reportInterval = 0` 表示只记录不打印 | `windowSize == 0` 视为 1 |
   | `explicit FrameStats(FrameStatsConfig = {})` | — | — |
-  | `void recordFrame(Duration total, const array<Duration, kPhaseCount>&, int physicsSteps)` | 汇总点：本帧入环、按间隔报告、必要时写 CSV；由 `MainLoop::endFrame` 调用 | — |
-  | `void setPhaseReported(Phase, bool)` / `bool isPhaseReported(Phase) const` | 是否在周期报告输出该阶段 per-phase 百分位；默认全关，由 `MainLoop` 只标记真正接线的阶段 | 越界索引忽略 / 返回 `false` |
+  | `void recordFrame(Duration total, int physicsSteps)` | 汇总点：本帧入环、按间隔报告、必要时写 CSV；由 `MainLoop::endFrame` 调用 | — |
   | `void setReportInterval(uint64_t)` / `uint64_t reportInterval() const` | 报告间隔（帧） | — |
   | `bool enableCsv(const std::string&)` | 打开 CSV 并写 header；重复调用先关旧文件 | 路径打不开 / 空路径 → `false` + 日志 |
   | `void finish()` | 关闭 CSV；幂等；析构自动调用 | — |
@@ -137,18 +136,17 @@
   | `int totalPhysicsSteps() const` | 累计 physics 步数 | — |
   | `size_t windowCount() const` / `windowSize() const` | 当前窗口样本数（`<= windowSize`）/ 窗口大小 | — |
   | `Duration totalP50/P95/Max() const` | 整帧百分位 | — |
-  | `Duration phaseP50/P95/Max(Phase) const` | 阶段百分位 | 越界返回 0 |
 
 - **不变量 / 顺序**：
-  - **逐阶段采样**：`MainLoop::tick` 用 `ScopeTimer`（`phaseTimer_.restart()`）测量 14 个阶段，存入 `phaseDurations_`；整帧用 `frameTimer_`。
+  - **整帧采样**：`MainLoop::tick` 用 `frameTimer_`（`ScopeTimer`）测量整帧耗时；逐阶段剖析由 Tracy `YR_PROFILE_ZONE_N` / `YR_PROFILE_FRAME` 承担。
   - **环形窗口 4096**（默认）：`window_` 定长，`writeIndex_` 回绕；`sampleCount_` 最大到 `windowSize_`。
   - **报告间隔默认 1000**（`0` = 静默）：`frameCount_ % reportInterval_ == 0` 时 `report()`。
-  - **报告内容**：`total` 打 **p50/p95/max**；各阶段**只打 p50**（`report()` 只对 `reportPhase_` 为真的阶段输出 `p50`）。
+  - **报告内容**：仅输出 `frame=... phys=... | total p50=... p95=... max=...`。
   - **CSV 可选**：`enableCsv` 后立即写 header `frame,total_ns,physics_steps`，之后每帧追加一行。
   - 百分位算法：最近秩，升序排序后 `index = ceil(fraction * n) - 1`。
-- **设计原因**：只对已接线阶段打 per-phase，避免日志里全是 0ns 噪音；阶段只打 p50 以控制日志长度（total 才需要尾部信息）。
+- **设计原因**：避免与 Tracy 埋点重复计时的开销和维护成本；`FrameStats` 聚焦轻量的整帧尾部百分位与 CSV 导出。
 - **Godot 对照**：`core/object/performance.h`（Performance 单例，指标口径不同）。
-- **遗留 / 已知缺口**：CSV 只含 total + physics 步数，不含 per-phase；无逐线程槽（计划中的多线程统计未实现）。
+- **遗留 / 已知缺口**：无逐线程槽（计划中的多线程统计未实现）。
 
 ## Engine（`engine::Engine`）
 
